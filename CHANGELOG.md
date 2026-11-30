@@ -39,6 +39,7 @@
 
 ### Fixed
 
+- Managed Deep Agents deploys from a GitHub repository build: `managed-deepagents` is pinned to an exact version (`==0.10.5`), which those builds require.
 - Self-hosted and local: summarization no longer fails with `permission_denied` offloading history
   and images (#41). Deep Agents' artifacts go to `/workspace/.agent/`, which the agent can write.
 - Slack progress carries on as an updated message when Slack ends a long stream
