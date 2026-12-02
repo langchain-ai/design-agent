@@ -63,5 +63,64 @@ def test_generate_fills_secrets_once(project: Path) -> None:
 
 
 def test_a_comment_after_an_empty_value_is_not_the_value(tmp_path: Path) -> None:
-    (tmp_path / ".env").write_text("A=            # what A is for\nB=#hex\nC=v # note\n")
-    assert read_env(tmp_path) == {"A": "", "B": "#hex", "C": "v"}
+    (tmp_path / ".env").write_text(
+        "A=            # what A is for\nB=#hex\nC=v # note\nD=v\t# tab\n"
+    )
+    assert read_env(tmp_path) == {"A": "", "B": "#hex", "C": "v", "D": "v"}
+
+
+def test_quoted_values_with_inline_comments_and_escapes(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(
+        'MODEL="anthropic:claude-sonnet-4-6" # primary\n'
+        'HASH="a # b" # comment after hash\n'
+        'ESCAPED="a\\\\\\"b" # backslash and quote\n'
+        'TRAILING="a\\\\" # ends with backslash\n'
+        "SINGLE='a\\\"b\\\\c' # single quotes keep \\\" literal\n"
+        "SINGLE_HASH='x # y' # hash inside single quotes\n"
+        'EMPTY_DQ="" # empty double quoted\n'
+        "EMPTY_SQ='' # empty single quoted\n"
+    )
+    assert read_env(tmp_path) == {
+        "MODEL": "anthropic:claude-sonnet-4-6",
+        "HASH": "a # b",
+        "ESCAPED": 'a\\"b',
+        "TRAILING": "a\\",
+        "SINGLE": 'a\\"b\\c',
+        "SINGLE_HASH": "x # y",
+        "EMPTY_DQ": "",
+        "EMPTY_SQ": "",
+    }
+
+
+def test_write_env_roundtrips_special_characters(project: Path) -> None:
+    samples = [
+        "plain",
+        "with spaces and # hash",
+        "with\ttab",
+        'quote " and \\ backslash',
+        'combo \\" and \\\\ end\\',
+        "single'quote",
+        "",
+    ]
+    for sample in samples:
+        write_env(project, {"DESIGN_AGENT_MODEL": sample})
+        assert read_env(project)["DESIGN_AGENT_MODEL"] == sample
+
+
+def test_write_env_removes_duplicate_assignments_of_updated_key(project: Path) -> None:
+    (project / ".env").write_text(
+        "# header\n"
+        "ANTHROPIC_API_KEY=old-1\n"
+        "UNRELATED=keep-1\n"
+        "export ANTHROPIC_API_KEY=old-2\n"
+        "UNRELATED=keep-2\n"
+    )
+    write_env(project, {"ANTHROPIC_API_KEY": "sk-new"})
+    assert read_env(project)["ANTHROPIC_API_KEY"] == "sk-new"
+    lines = (project / ".env").read_text().splitlines()
+    assert lines == [
+        "# header",
+        "ANTHROPIC_API_KEY=sk-new",
+        "UNRELATED=keep-1",
+        "UNRELATED=keep-2",
+    ]

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _LINE = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$")
+_INLINE_COMMENT = re.compile(r"\s+#")
 _SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)$|^DATABASE_URL$|_TOKENS$")
 #: Keys `generate` may fill with a random value, and how.
 GENERATED = {
@@ -62,13 +63,30 @@ def _unquote(raw: str) -> str:
     if raw[:1].isspace() and raw.lstrip().startswith("#"):
         return ""
     raw = raw.strip()
-    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
-        return raw[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-    return raw.split(" #", 1)[0].strip()
+    if raw[:1] in {'"', "'"}:
+        quote = raw[0]
+        escapes = {quote, "\\"}
+        out: list[str] = []
+        i = 1
+        while i < len(raw):
+            ch = raw[i]
+            if ch == "\\" and i + 1 < len(raw):
+                nxt = raw[i + 1]
+                out.append(nxt if nxt in escapes else f"\\{nxt}")
+                i += 2
+                continue
+            if ch == quote:
+                rest = raw[i + 1 :].strip()
+                if not rest or rest.startswith("#"):
+                    return "".join(out)
+                break
+            out.append(ch)
+            i += 1
+    return _INLINE_COMMENT.split(raw, maxsplit=1)[0].strip()
 
 
 def _quote(value: str) -> str:
-    if any(c in value for c in " #\"'\\"):
+    if any(c.isspace() or c in "#\"'\\" for c in value):
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return value
 
@@ -118,11 +136,12 @@ def write_env(root: Path, updates: Mapping[str, str]) -> list[str]:
     out: list[str] = []
     for line in lines:
         match = _LINE.match(line)
-        if match and match.group(1) in remaining:
+        if match and match.group(1) in updates:
             name = match.group(1)
-            out.append(f"{name}={_quote(remaining.pop(name))}")
-        else:
-            out.append(line)
+            if name in remaining:
+                out.append(f"{name}={_quote(remaining.pop(name))}")
+            continue
+        out.append(line)
     out += [f"{name}={_quote(value)}" for name, value in remaining.items()]
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
