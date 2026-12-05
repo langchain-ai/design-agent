@@ -70,10 +70,12 @@ def _fit(path: str, raw: bytes) -> _Picture:
         size = image.size
         media_type = _MEDIA_TYPES.get(image.format or "")
         if media_type is not None and max(size) <= MAX_EDGE:
+            # Image.open reads only the header; decode now so truncated payloads fail here.
+            image.load()
             return _Picture(path, media_type, base64.b64encode(raw).decode(), size, size)
         frame = image.copy()
     frame.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)
-    alpha = frame.mode in ("RGBA", "LA") or (frame.mode == "P" and "transparency" in frame.info)
+    alpha = frame.mode in ("RGBA", "LA", "PA") or "transparency" in frame.info
     out = io.BytesIO()
     if alpha:
         frame.convert("RGBA").save(out, format="PNG")
