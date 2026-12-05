@@ -29,7 +29,8 @@ _Block = str | dict[str, object]
 def _shrink(data: object, media_type: object) -> tuple[str, str] | None:
     """Return (base64, MIME) for a supported image, shrunk when oversized; None to drop it.
 
-    Small images keep their exact bytes (and so their transparency); only the label is corrected.
+    Small images keep their exact bytes after decode validation; only the label is corrected.
+    Oversized images with transparency stay PNG so transparent pixels do not turn opaque black.
     """
     del media_type  # A label can be wrong; the bytes say what the image is.
     if not isinstance(data, str):
@@ -39,24 +40,59 @@ def _shrink(data: object, media_type: object) -> tuple[str, str] | None:
             mime = _MEDIA_TYPES.get(image.format or "")
             if mime is None:
                 return None
+            # Image.open reads only the header; decode now so truncated payloads are dropped.
+            image.load()
             width, height = image.size
             if max(width, height) <= _MAX_EDGE:
                 return data, mime
             scale = _MAX_EDGE / max(width, height)
             size = (max(1, round(width * scale)), max(1, round(height * scale)))
-            resized = image.convert("RGB").resize(size)
+            alpha = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
+            resized = image.convert("RGBA" if alpha else "RGB").resize(
+                size, Image.Resampling.LANCZOS
+            )
             output = io.BytesIO()
-            resized.save(output, format="JPEG", quality=82)
-            return base64.b64encode(output.getvalue()).decode("ascii"), "image/jpeg"
+            if alpha:
+                resized.save(output, format="PNG")
+                out_mime = "image/png"
+            else:
+                resized.save(output, format="JPEG", quality=82)
+                out_mime = "image/jpeg"
+            return base64.b64encode(output.getvalue()).decode("ascii"), out_mime
     except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
         # Invalid image bytes are removed, and text in the message is kept.
         return None
 
 
+def _clamp_data_url(url: str) -> tuple[str, str] | None:
+    """Clamp a `data:...;base64,...` URL; return `(url, mime)`, or None to drop."""
+    header, original = url.split(",", 1)
+    media_type = header[5:].split(";", 1)[0]
+    result = _shrink(original, media_type)
+    if result is None:
+        return None
+    data, mime = result
+    if data == original and mime == media_type:
+        return url, mime
+    return f"data:{mime};base64,{data}", mime
+
+
 def _clamp_block(block: _Block) -> _Block | None:
     if isinstance(block, str):
         return block
-    if block.get("type") == "image":
+    kind = block.get("type")
+    if kind == "tool_result":
+        inner = block.get("content")
+        if isinstance(inner, list):
+            original = cast("list[_Block]", inner)
+            clamped = [
+                clamped_item
+                for item in original
+                if (clamped_item := _clamp_block(item)) is not None
+            ]
+            return block if clamped == original else {**block, "content": clamped}
+        return block
+    if kind == "image":
         source = block.get("source")
         if isinstance(source, dict) and source.get("type") == "base64":
             result = _shrink(source.get("data"), source.get("media_type"))
@@ -80,24 +116,34 @@ def _clamp_block(block: _Block) -> _Block | None:
             if data == block[field] and mime == block.get("mime_type"):
                 return block
             return {**block, field: data, "mime_type": mime}
-    if block.get("type") == "image_url":
+        url = block.get("url")
+        if isinstance(url, str) and url.startswith("data:") and ";base64," in url:
+            clamped_data = _clamp_data_url(url)
+            if clamped_data is None:
+                return None
+            clamped_url, mime = clamped_data
+            if clamped_url == url and ("mime_type" not in block or block.get("mime_type") == mime):
+                return block
+            updated: dict[str, object] = {**block, "url": clamped_url}
+            if "mime_type" in block:
+                updated["mime_type"] = mime
+            return updated
+    if kind == "image_url":
         image_url = block.get("image_url")
         url = image_url.get("url") if isinstance(image_url, dict) else image_url
         if isinstance(url, str) and url.startswith("data:") and ";base64," in url:
-            header, original = url.split(",", 1)
-            result = _shrink(original, header[5:].split(";")[0])
-            if result is None:
+            clamped_data = _clamp_data_url(url)
+            if clamped_data is None:
                 return None
-            data, mime = result
-            if data == original and mime == header[5:].split(";")[0]:
+            clamped_url, _ = clamped_data
+            if clamped_url == url:
                 return block
-            resized_url = f"data:{mime};base64,{data}"
             return {
                 **block,
                 "image_url": (
-                    {**image_url, "url": resized_url}
+                    {**image_url, "url": clamped_url}
                     if isinstance(image_url, dict)
-                    else resized_url
+                    else clamped_url
                 ),
             }
     return block

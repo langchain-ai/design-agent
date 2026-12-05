@@ -92,6 +92,129 @@ def test_image_clamp_trusts_bytes_over_labels_and_shrinks_big_images() -> None:
     )
 
 
+def test_image_clamp_drops_truncated_small_images_and_look_rejects_them() -> None:
+    from design_agent.middleware.look import _fit
+
+    for fmt, mime in (("PNG", "image/png"), ("GIF", "image/gif")):
+        raw = base64.b64decode(png(64, 64, fmt))
+        truncated = raw[: len(raw) // 2]
+        assert (
+            _clamp_block(
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": mime,
+                        "data": base64.b64encode(truncated).decode(),
+                    },
+                }
+            )
+            is None
+        )
+        with pytest.raises(OSError):
+            _fit("/workspace/broken.img", truncated)
+
+
+def test_image_clamp_preserves_alpha_on_oversized_transparent_images() -> None:
+    rgba = Image.new("RGBA", (2000, 1000), (0, 0, 0, 0))
+    rgba.paste((10, 20, 30, 255), (500, 250, 1500, 750))
+    rgba_buf = io.BytesIO()
+    rgba.save(rgba_buf, format="PNG")
+
+    clamped = _clamp_block(
+        {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": base64.b64encode(rgba_buf.getvalue()).decode(),
+            },
+        }
+    )
+    assert isinstance(clamped, dict)
+    assert clamped["source"]["media_type"] == "image/png"
+    with Image.open(io.BytesIO(base64.b64decode(clamped["source"]["data"]))) as out:
+        assert out.size == (1500, 750)
+        assert out.mode == "RGBA"
+        assert out.getpixel((0, 0))[3] == 0
+        assert out.getpixel((750, 375))[3] == 255
+
+    # Palette PNG with tRNS transparency also keeps alpha when resized.
+    palette = Image.new("P", (2000, 1000), 0)
+    palette.putpalette([0, 0, 0, 255, 255, 255] + [0] * 762)
+    pal_buf = io.BytesIO()
+    palette.save(pal_buf, format="PNG", transparency=0)
+    pal_clamped = _clamp_block(
+        {
+            "type": "image",
+            "base64": base64.b64encode(pal_buf.getvalue()).decode(),
+            "mime_type": "image/png",
+        }
+    )
+    assert isinstance(pal_clamped, dict) and pal_clamped["mime_type"] == "image/png"
+    with Image.open(io.BytesIO(base64.b64decode(pal_clamped["base64"]))) as out:
+        assert out.size == (1500, 750)
+        assert out.mode == "RGBA"
+        assert out.getpixel((0, 0))[3] == 0
+
+
+def test_image_clamp_handles_tool_result_nested_images_and_image_data_urls() -> None:
+    small_webp = png(64, 64, "WEBP")
+    big_rgb = png(3000, 1000, "PNG")
+
+    # Standard LangChain image block with a data: URL (including stale mime_type if present).
+    data_url_block: dict[str, object] = {
+        "type": "image",
+        "url": f"data:application/octet-stream;base64,{small_webp}",
+        "mime_type": "application/octet-stream",
+    }
+    fixed_url = _clamp_block(data_url_block)
+    assert isinstance(fixed_url, dict)
+    assert fixed_url["url"] == f"data:image/webp;base64,{small_webp}"
+    assert fixed_url["mime_type"] == "image/webp"
+    assert _clamp_block(fixed_url) is fixed_url
+
+    resized_url = _clamp_block({"type": "image", "url": f"data:image/png;base64,{big_rgb}"})
+    assert isinstance(resized_url, dict) and str(resized_url["url"]).startswith(
+        "data:image/jpeg;base64,"
+    )
+    with Image.open(io.BytesIO(base64.b64decode(str(resized_url["url"]).split(",", 1)[1]))) as im:
+        assert im.size == (1500, 500)
+
+    assert _clamp_block({"type": "image", "url": "data:image/png;base64,bm90IGFuIGltYWdl"}) is None
+
+    # Anthropic tool_result block holding nested images (oversized + corrupt + sibling text).
+    tool_result: dict[str, object] = {
+        "type": "tool_result",
+        "tool_use_id": "call-1",
+        "content": [
+            {"type": "text", "text": "captured frame"},
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/png", "data": big_rgb},
+            },
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "bm90IGFuIGltYWdl",
+                },
+            },
+        ],
+    }
+    clamped = _clamp_block(tool_result)
+    assert isinstance(clamped, dict)
+    inner = clamped["content"]
+    assert isinstance(inner, list) and len(inner) == 2
+    assert inner[0] == {"type": "text", "text": "captured frame"}
+    assert inner[1]["source"]["media_type"] == "image/jpeg"
+    with Image.open(io.BytesIO(base64.b64decode(inner[1]["source"]["data"]))) as im:
+        assert im.size == (1500, 500)
+    # Already-clean tool_result is returned unchanged by identity.
+    assert _clamp_block(clamped) is clamped
+
+
 def test_history_drops_references_to_missing_tools_and_repair_folds_their_calls() -> None:
     search = AIMessage(
         content=[
