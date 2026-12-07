@@ -215,15 +215,22 @@ def capabilities_for(
             return found
         return _portable(found, "LangSmith Gateway shared route: portable selector.")
     found = _lookup(spec, profile)
-    if base_url is not None and found.disclosure is ToolDisclosure.PROVIDER_NATIVE:
-        return _portable(found, "custom base URL: provider-native search is not assumed.")
+    if base_url is not None and (
+        found.disclosure is ToolDisclosure.PROVIDER_NATIVE or found.responses_api
+    ):
+        return _portable(found, "custom base URL: provider-native features are not assumed.")
     return found
 
 
 def _lookup(spec: ModelSpec, profile: Mapping[str, Any] | None) -> ModelCapabilities:
-    return (
+    found = (
         CAPABILITY_REGISTRY.get(str(spec)) or from_profile(spec.provider, profile) or UNKNOWN_MODEL
     )
+    # OpenAI's own API takes tool calls with reasoning only on Responses: Chat Completions refuses
+    # them on current models (gpt-5.5 and later), so a model the registry lacks uses it too.
+    if spec.provider == "openai" and not found.responses_api:
+        return replace(found, responses_api=True)
+    return found
 
 
 def _portable(caps: ModelCapabilities, note: str) -> ModelCapabilities:

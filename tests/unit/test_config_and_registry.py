@@ -136,6 +136,23 @@ def test_a_model_the_registry_lacks_is_described_by_its_langchain_profile() -> N
     assert resolve_model(s, "lead").caps is UNKNOWN_MODEL, "no profile without probing"
 
 
+@pytest.mark.parametrize("model_id", ["openai:gpt-5.5", "openai:gpt-5.4-mini"])
+def test_an_openai_model_the_registry_lacks_calls_tools_on_responses(model_id: str) -> None:
+    # Chat Completions refuses tool calls with a reasoning effort on current OpenAI models.
+    model = build_chat_model(settings(model=model_id, openai_api_key="sk-test"), "lead")
+    assert model.use_responses_api is True  # type: ignore[attr-defined]
+    assert model.reasoning_effort is None  # type: ignore[attr-defined]
+    proxied = build_chat_model(
+        settings(
+            model=model_id,
+            model_base_url="https://llm.example/v1",
+            model_api_key_env="PATH",  # any variable that is set
+        ),
+        "lead",
+    )
+    assert not proxied.use_responses_api, "an OpenAI-compatible endpoint keeps Chat Completions"  # type: ignore[attr-defined]
+
+
 def test_each_role_has_its_own_endpoint_budget_and_constructor_arguments(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
