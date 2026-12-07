@@ -52,7 +52,8 @@ LangChain publishes for the model (image input, output limit, effort levels); el
   vision, effort levels, context and output limits, prompt-cache lifetimes, server-side context
   editing, and how tools are disclosed. Only its entries claim provider features.
 - A model without an entry runs on the portable path (every feature that does not depend on the
-  provider), described by its LangChain profile.
+  provider), described by its LangChain profile. An OpenAI model still goes to OpenAI's Responses
+  API, the only one that takes its tool calls with reasoning.
 - A model with neither runs too. A role that looks at images is refused only when capability data
   says the model takes none; without data it runs with a warning, and `doctor` shows it as
   unverified until you set `…_VISION`.

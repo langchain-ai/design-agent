@@ -39,6 +39,10 @@
 
 ### Fixed
 
+- An OpenAI model the registry does not list (`openai:gpt-5.5`, `openai:gpt-5.4-mini`) calls tools on
+  the Responses API. It used Chat Completions, which refuses tool calls with a reasoning effort
+  (`Function tools with reasoning_effort are not supported`), so the agent failed on its first
+  message. A custom `…_BASE_URL` endpoint stays on Chat Completions.
 - Managed Deep Agents deploys from a GitHub repository build: `managed-deepagents` is pinned to an exact version (`==0.10.5`), which those builds require.
 - Self-hosted and local: summarization no longer fails with `permission_denied` offloading history
   and images (#41). Deep Agents' artifacts go to `/workspace/.agent/`, which the agent can write.
