@@ -63,10 +63,9 @@ def model_guards(
     summaries: dict[str, str],
     disclosure: AgentMiddleware[Any, Any, Any] | None,
     servers: Sequence[McpServer],
-    key_variable: str | None = None,
+    key_variable: str | None,
 ) -> list[AgentMiddleware[Any, Any, Any]]:
-    """The ordered guards for one agent (module doc). A fresh instance each: one per graph.
-    `key_variable` names the variable holding the lead's key, for the boundary's rejected-key line."""
+    """The ordered guards for one agent (module doc). A fresh instance each: one per graph."""
     guards: list[AgentMiddleware[Any, Any, Any]] = [ImageClampMiddleware()]
     if lead:
         guards.append(ModelFailureBoundary(key_variable))

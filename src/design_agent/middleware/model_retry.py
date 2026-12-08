@@ -44,6 +44,7 @@ from langchain.agents.middleware import (
     ModelResponse,
     ModelRetryMiddleware,
 )
+from langchain_core.exceptions import ModelAuthenticationError
 from langchain_core.messages import AIMessage
 from langgraph.errors import GraphBubbleUp
 
@@ -95,8 +96,13 @@ _STALLS = (
 #: The one timeout that never reached a server, even when an SDK wraps it in a stall's class.
 _CONNECT_TIMEOUTS = (httpx.ConnectTimeout, httpx2.ConnectTimeout)
 _STATUS_ERRORS = (openai.APIStatusError, anthropic.APIStatusError)
-#: A 401: the provider refused the key. Only a new key fixes it.
-_REJECTED_KEY = (openai.AuthenticationError, anthropic.AuthenticationError)
+#: A 401: the provider refused the key. Only a new key fixes it. LangChain's class covers every
+#: provider it wraps; the SDK classes cover one raised raw from a stream.
+_REJECTED_KEY = (
+    ModelAuthenticationError,
+    openai.AuthenticationError,
+    anthropic.AuthenticationError,
+)
 
 FailureKind = Literal["transient", "stall"]
 
@@ -194,11 +200,10 @@ class ModelFailureBoundary(AgentMiddleware):
     is re-raised before it is consulted, and the retry is shared with the subagents, which must
     raise. The note is fixed text, marked partial in code; the words the model had streamed
     before it failed are gone with the failed call. Anything else still raises: a 4xx, a stale
-    history, a bug. A rejected key raises one line naming `key_variable`, the variable that holds
-    it. The lead's alone -- see the module docstring.
+    history, a bug. The lead's alone -- see the module docstring.
     """
 
-    def __init__(self, key_variable: str | None = None) -> None:
+    def __init__(self, key_variable: str | None) -> None:
         super().__init__()
         self.key_variable = key_variable
 

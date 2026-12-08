@@ -319,7 +319,7 @@ def test_a_slack_name_mda_would_reject_fails_before_the_deploy(name: str) -> Non
         ({"model": "anthropic:claude-sonnet-5-5"}, "ANTHROPIC_API_KEY"),
         ({"model": "openai:gpt-5.5"}, "OPENAI_API_KEY"),
         (
-            {"model": "langsmith:anthropic/claude-sonnet-5-5", "langsmith_gateway_api_key": None},
+            {"model": "langsmith:anthropic/claude-sonnet-5-5", "langsmith_api_key": "ls"},
             "LANGSMITH_API_KEY",
         ),
         (

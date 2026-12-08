@@ -174,6 +174,8 @@ def build_agent_components(
         PaperPolicy.from_settings(settings) if any(s.name == PAPER for s in mcp_servers) else None
     )
 
+    lead_key = key_variable(settings, "lead")
+
     def guards(
         role: str, *, lead_agent: bool, disclosure: Any
     ) -> list[AgentMiddleware[Any, Any, Any]]:
@@ -199,7 +201,7 @@ def build_agent_components(
                 if isinstance(disclosure, AgentMiddleware)
                 else disclosure_for(disclosure, mcp_servers, selector, settings.mcp_max_tools),
                 servers=mcp_servers,
-                key_variable=key_variable(settings, "lead") if lead_agent else None,
+                key_variable=lead_key,
             ),
         ]
 
