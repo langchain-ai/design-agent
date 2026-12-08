@@ -13,6 +13,7 @@ from pathlib import Path
 import anthropic
 import httpx
 import pytest
+from langchain_core.exceptions import ModelAuthenticationError
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 
@@ -68,9 +69,20 @@ async def test_a_stalled_model_call_ends_the_turn_with_a_line(tmp_path: Path) ->
     assert added[-1].response_metadata.get("partial") == model_retry.STALL_STOP_REASON
 
 
-async def test_a_rejected_key_fails_with_a_line_naming_its_variable(tmp_path: Path) -> None:
-    response = httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com"))
-    rejected = anthropic.AuthenticationError("invalid x-api-key", response=response, body=None)
+REJECTED = httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com"))
+
+
+@pytest.mark.parametrize(
+    "rejected",
+    [
+        ModelAuthenticationError("invalid x-api-key"),
+        anthropic.AuthenticationError("invalid x-api-key", response=REJECTED, body=None),
+    ],
+    ids=["langchain", "raw-sdk"],
+)
+async def test_a_rejected_key_fails_with_a_line_naming_its_variable(
+    tmp_path: Path, rejected: Exception
+) -> None:
     lead = ScriptedChatModel(steps=[raises(rejected)])
     with pytest.raises(ModelConfigurationError, match="rejected the API key in ANTHROPIC_API_KEY"):
         await runtime(tmp_path, lead).ask("Make a card.", thread_id="f-key")
