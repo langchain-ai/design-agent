@@ -228,6 +228,21 @@ def missing_key(
     return None
 
 
+def key_variable(settings: Settings, role: Role) -> str | None:
+    """The variable holding the key `role`'s model is called with; None when the model's own
+    provider class reads it."""
+    spec = settings.role_model(role)
+    options = model_options(settings, role, spec)
+    if options.base_url is not None:
+        return options.api_key_env
+    if spec.via_gateway:
+        gateway = settings.langsmith_gateway_api_key
+        has_own = gateway is not None and gateway.get_secret_value()
+        return "LANGSMITH_GATEWAY_API_KEY" if has_own else "LANGSMITH_API_KEY"
+    field = PROVIDER_KEYS.get(spec.provider)
+    return field.upper() if field is not None else None
+
+
 def _profile(
     settings: Settings,
     role: Role,

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
+import anthropic
 import httpx
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
@@ -18,6 +19,7 @@ from langchain_core.tools import BaseTool, tool
 from design_agent.config import Settings
 from design_agent.harness.tasks import REGISTRY
 from design_agent.middleware import model_retry
+from design_agent.models.registry import ModelConfigurationError
 from design_agent.runtime import local
 from design_agent.runtime.local import build_local_runtime
 from design_agent.testing.fakes import folder_binding
@@ -64,6 +66,15 @@ async def test_a_stalled_model_call_ends_the_turn_with_a_line(tmp_path: Path) ->
     assert lead.call_count == 1, "a stall is not replayed"
     assert "stalled mid-reply" in str(added[-1].content)
     assert added[-1].response_metadata.get("partial") == model_retry.STALL_STOP_REASON
+
+
+async def test_a_rejected_key_fails_with_a_line_naming_its_variable(tmp_path: Path) -> None:
+    response = httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com"))
+    rejected = anthropic.AuthenticationError("invalid x-api-key", response=response, body=None)
+    lead = ScriptedChatModel(steps=[raises(rejected)])
+    with pytest.raises(ModelConfigurationError, match="rejected the API key in ANTHROPIC_API_KEY"):
+        await runtime(tmp_path, lead).ask("Make a card.", thread_id="f-key")
+    assert lead.call_count == 1, "a rejected key is not retried"
 
 
 async def test_a_transient_failure_is_retried(
