@@ -15,7 +15,15 @@ from typing import Literal
 from design_agent.brand.schema import BrandPackError, load_brand_pack
 from design_agent.config import Settings
 from design_agent.harness.meter import price_of
-from design_agent.models.factory import PROVIDER_KEYS, ResolvedModel, Role, resolve_model
+from design_agent.models.factory import (
+    PROVIDER_KEYS,
+    ResolvedModel,
+    Role,
+    gateway_key,
+    model_options,
+    named_key,
+    resolve_model,
+)
 from design_agent.models.registry import ModelConfigurationError, ToolDisclosure
 
 Status = Literal["ok", "warn", "fail"]
@@ -82,17 +90,38 @@ def _check_models(settings: Settings, root: Path | None = None) -> list[Check]:
             checks.append(Check(f"model:{role}", "fail", str(error)))
             continue
         checks.append(_model_check(role, resolved))
-    return checks + _check_model_key(settings)
+    return checks + _check_model_key(settings, root)
 
 
-def _check_model_key(settings: Settings) -> list[Check]:
-    """Whether the lead model's key is set, when it is one the settings hold."""
-    spec = settings.lead_model()
-    provider = spec.upstream.provider if spec.via_gateway else spec.provider
+def _check_model_key(settings: Settings, root: Path | None = None) -> list[Check]:
+    """Whether the lead model's key is set, when it is one the settings or env hold."""
+    try:
+        spec = settings.lead_model()
+        provider = spec.upstream.provider if spec.via_gateway else spec.provider
+    except ValueError:
+        return []
+    options = model_options(settings, "lead", spec)
+    if options.base_url is not None:
+        env_name = options.api_key_env
+        if not env_name:
+            setting = options.setting("API_KEY_ENV")
+            return [
+                Check(
+                    "model:key",
+                    "warn",
+                    f"{setting} missing: {options.setting('BASE_URL')} needs it to name the endpoint's key",
+                )
+            ]
+        has_key = named_key(env_name, root) is not None
+        return [
+            Check(
+                "model:key",
+                "ok" if has_key else "warn",
+                f"{env_name} {'set' if has_key else 'missing: `demo` works without it, `ask` does not'}",
+            )
+        ]
     if spec.via_gateway:
-        has_key = (
-            settings.langsmith_gateway_api_key is not None or settings.langsmith_api_key is not None
-        )
+        has_key = bool(gateway_key(settings))
         return [
             Check(
                 "model:key",
@@ -101,7 +130,8 @@ def _check_model_key(settings: Settings) -> list[Check]:
             )
         ]
     if field := PROVIDER_KEYS.get(provider):
-        has_key = getattr(settings, field) is not None
+        secret = getattr(settings, field)
+        has_key = secret is not None and bool(secret.get_secret_value().strip())
         name = field.upper()
         return [
             Check(
@@ -143,9 +173,9 @@ def _model_check(role: Role, resolved: ResolvedModel) -> Check:
     )
 
 
-def missing_model_key(settings: Settings) -> str | None:
+def missing_model_key(settings: Settings, root: Path | None = None) -> str | None:
     """The setting the lead model needs and lacks, or None (the CLI checks this before a turn)."""
-    for check in _check_model_key(settings):
+    for check in _check_model_key(settings, root):
         if check.status != "ok":
             return (
                 check.detail.split(" ")[0]
@@ -217,7 +247,15 @@ def _check_mda_project(root: Path) -> Check:
 
 def deploy_model_key(settings: Settings) -> str | None:
     """The `.env` key the deployed lead model needs, or None when it goes through the gateway."""
-    spec = settings.lead_model()
+    try:
+        spec = settings.lead_model()
+        if spec.via_gateway:
+            _ = spec.upstream
+    except ValueError:
+        return None
+    options = model_options(settings, "lead", spec)
+    if options.base_url is not None:
+        return options.api_key_env or options.setting("API_KEY_ENV")
     if spec.via_gateway:
         return None
     field = PROVIDER_KEYS.get(spec.provider)
