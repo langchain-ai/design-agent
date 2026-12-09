@@ -98,3 +98,35 @@ def test_ask_attaches_files_to_the_sandbox(tmp_path: Path, monkeypatch: pytest.M
     assert result.exit_code == 0, result.output
     assert (tmp_path / "sb/workspace/attachments/layout.png").read_bytes() == b"\\x89PNG fake"
     assert any("/workspace/attachments/layout.png" in s for s in seen)
+
+
+def test_ask_prints_delivered_files_for_sanitized_thread_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DESIGN_AGENT_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-used")
+    monkeypatch.setattr(cli, "_root", lambda: ROOT)
+    lead = ScriptedChatModel(
+        steps=[
+            lambda _m: tool_call(
+                "write_file", {"file_path": "/workspace/projects/p/card.txt", "content": "card"}
+            ),
+            lambda _m: tool_call("upload_files", {"paths": ["/workspace/projects/p/card.txt"]}),
+            lambda _m: reply("Delivered the card."),
+        ]
+    )
+    real = local.build_local_runtime
+    monkeypatch.setattr(
+        local,
+        "build_local_runtime",
+        lambda s, r, **kw: real(
+            s,
+            r,
+            model=lead,
+            binding=folder_binding(tmp_path / "sb", ROOT),
+            **kw,
+        ),
+    )
+    result = CliRunner().invoke(cli.main, ["ask", "Make a card.", "--thread", "team:q4"])
+    assert result.exit_code == 0, result.output
+    assert "card.txt" in result.output

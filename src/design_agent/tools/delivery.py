@@ -42,6 +42,43 @@ WORKSPACE = "/workspace"
 UPLOADED = "Files uploaded."
 NOT_CONFIRMED = "File delivery was not confirmed. Do not retry this upload automatically."
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
+_SAFE_THREAD_DIR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+_THREAD_PREFIX_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def thread_folder(out_dir: Path, thread_id: str) -> Path:
+    """The directory under `out_dir` for `thread_id`.
+
+    Clean single-segment ids (up to 80 chars, no trailing dot) keep their exact name. Any other
+    id (colons, slashes, over 80 chars, empty, `.`, `..`) is sanitized and tagged with a short
+    sha256 suffix separated by `~` (outside `_SAFE_THREAD_DIR`) so distinct ids never collide
+    with each other or with verbatim ids, and never leave `out_dir`.
+    """
+    if _SAFE_THREAD_DIR.fullmatch(thread_id) and not thread_id.endswith("."):
+        return out_dir / thread_id
+    prefix = _THREAD_PREFIX_UNSAFE.sub("-", thread_id).strip(" .-")[:60] or "thread"
+    digest = hashlib.sha256(thread_id.encode("utf-8")).hexdigest()[:12]
+    return out_dir / f"{prefix}~{digest}"
+
+
+def _delivery_target(folder: Path, name: str, content: bytes) -> Path | None:
+    """Destination under `folder` that never overwrites a different file, or None when an
+    identical copy is already present at `name` or a numbered sibling."""
+    safe = delivered_name(name)
+    base = Path(safe)
+    stem, suffix = base.stem, base.suffix
+    candidate = folder / safe
+    index = 2
+    while candidate.exists():
+        if (
+            candidate.is_file()
+            and candidate.stat().st_size == len(content)
+            and candidate.read_bytes() == content
+        ):
+            return None
+        candidate = folder / f"{stem}-{index}{suffix}"
+        index += 1
+    return candidate
 
 
 @dataclass(frozen=True)
@@ -63,13 +100,15 @@ class LocalOutputAdapter:
         self.out_dir = out_dir
 
     def folder(self, thread_id: str) -> Path:
-        return self.out_dir / SAFE_NAME.sub("-", thread_id)[:80]
+        return thread_folder(self.out_dir, thread_id)
 
     def deliver(self, thread_id: str, files: Sequence[DeliveredFile]) -> None:
         folder = self.folder(thread_id)
         folder.mkdir(parents=True, exist_ok=True)
         for item in files:
-            (folder / item.name).write_bytes(item.content)
+            target = _delivery_target(folder, item.name, item.content)
+            if target is not None:
+                target.write_bytes(item.content)
 
 
 #: LangSmith refuses larger attachments, and skips a name with a period in it.
@@ -97,7 +136,13 @@ class TraceAttachmentAdapter:
         attachments = cast("Attachments", run.attachments)
         for item in files:
             mime = mimetypes.guess_type(item.name)[0] or "application/octet-stream"
-            attachments[re.sub(r"[^A-Za-z0-9_-]", "_", item.name)] = Attachment(mime, item.content)
+            base = re.sub(r"[^A-Za-z0-9_-]", "_", item.name) or "file"
+            key = base
+            index = 2
+            while key in attachments:
+                key = f"{base}_{index}"
+                index += 1
+            attachments[key] = Attachment(mime, item.content)
         run.add_metadata({"delivered": [item.name for item in files]})
 
 
@@ -187,21 +232,23 @@ def _read_ledger(backend: BackendProtocol, path: str) -> dict[str, Any]:
 
 def _hashes(backend: BackendProtocol, paths: Sequence[str]) -> dict[str, str]:
     """sha256 of each path, computed in the sandbox (files can be hundreds of MiB)."""
+    unique = list(dict.fromkeys(paths))
+    unique_set = set(unique)
     execute = getattr(backend, "execute", None)
     if callable(execute):
-        quoted = " ".join(shlex.quote(p) for p in paths)
+        quoted = " ".join(shlex.quote(p) for p in unique)
         result = execute(f"sha256sum -- {quoted}")
         found: dict[str, str] = {}
         for line in (result.output or "").splitlines():
             digest, _, name = line.partition("  ")
-            if len(digest) == 64 and name in paths:
+            if len(digest) == 64 and name in unique_set:
                 found[name] = digest
-        if len(found) == len(paths):
+        if len(found) == len(unique):
             return found
-    downloads = backend.download_files(list(paths))
+    downloads = backend.download_files(unique)
     return {
         p: hashlib.sha256(r.content).hexdigest()
-        for p, r in zip(paths, downloads, strict=True)
+        for p, r in zip(unique, downloads, strict=True)
         if r.content is not None
     }
 
@@ -239,7 +286,7 @@ class DeliveryLedgerMiddleware(AgentMiddleware[Any, Any, Any]):
     ) -> tuple[BackendProtocol, list[str], dict[str, str], list[str]] | None:
         backend = self._backend_for(request.runtime)
         raw = request.tool_call.get("args", {}).get("paths")
-        if backend is None or not isinstance(raw, list):
+        if backend is None or not isinstance(raw, list) or not raw:
             return None
         try:
             paths = [workspace_path(str(p)) for p in raw]

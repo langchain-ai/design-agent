@@ -13,10 +13,12 @@ from langchain_core.messages import ToolMessage
 
 from design_agent.tools.delivery import (
     UPLOADED,
+    DeliveredFile,
     DeliveryLedgerMiddleware,
     LocalOutputAdapter,
     build_upload_tool,
     ledger_path,
+    thread_folder,
 )
 
 
@@ -136,3 +138,70 @@ def test_a_changed_file_with_the_same_path_is_sent_again() -> None:
     backend.files["/workspace/projects/card/a.png"] = b"A2"
     ledger.wrap_tool_call(_request(["/workspace/projects/card/a.png"]), handler)
     assert len(sent) == 2
+
+
+def test_thread_folder_keeps_clean_ids_and_avoids_collisions(tmp_path: Path) -> None:
+    assert thread_folder(tmp_path, "t-1") == tmp_path / "t-1"
+    slack_id = "slack-T0TEST-C0TEST-1712345678.000100"
+    assert thread_folder(tmp_path, slack_id) == tmp_path / slack_id
+
+    colon = thread_folder(tmp_path, "team:launch")
+    hyphen = thread_folder(tmp_path, "team-launch")
+    assert colon != hyphen
+    assert colon.parent == tmp_path
+
+    long_a = "a" * 80 + "-1"
+    long_b = "a" * 80 + "-2"
+    folder_a = thread_folder(tmp_path, long_a)
+    folder_b = thread_folder(tmp_path, long_b)
+    assert folder_a != folder_b
+    assert folder_a.parent == tmp_path and folder_b.parent == tmp_path
+    assert len(folder_a.name) <= 80 and len(folder_b.name) <= 80
+
+    for special in ("", ".", "..", "../escape", "trailing."):
+        resolved = thread_folder(tmp_path, special).resolve()
+        assert resolved.parent == tmp_path.resolve()
+
+
+def test_local_output_adapter_preserves_distinct_files_with_same_name(tmp_path: Path) -> None:
+    adapter = LocalOutputAdapter(tmp_path)
+    adapter.deliver("t-1", [DeliveredFile("card.png", b"v1")])
+    adapter.deliver("t-1", [DeliveredFile("card.png", b"v1")])
+    adapter.deliver("t-1", [DeliveredFile("card.png", b"v2")])
+    adapter.deliver("t-1", [DeliveredFile("card.png", b"v2")])
+    adapter.deliver("t-1", [DeliveredFile("card.png", b"v3")])
+
+    folder = adapter.folder("t-1")
+    assert sorted(p.name for p in folder.iterdir()) == ["card-2.png", "card-3.png", "card.png"]
+    assert (folder / "card.png").read_bytes() == b"v1"
+    assert (folder / "card-2.png").read_bytes() == b"v2"
+    assert (folder / "card-3.png").read_bytes() == b"v3"
+
+
+def test_ledger_passes_through_empty_paths_and_deduplicates_hash_lookup() -> None:
+    downloads: list[list[str]] = []
+
+    class TrackingBackend(FakeBackend):
+        def download_files(self, paths: list[str]) -> list[FileDownloadResponse]:
+            downloads.append(list(paths))
+            return super().download_files(paths)
+
+    backend = TrackingBackend({"/workspace/projects/card/a.png": b"A"})
+    ledger = DeliveryLedgerMiddleware(lambda _rt: backend, thread_id_for=lambda _rt: "t-1")  # type: ignore[arg-type,return-value]
+    passed: list[list[str]] = []
+
+    def handler(request: ToolCallRequest) -> ToolMessage:
+        passed.append(list(request.tool_call["args"]["paths"]))
+        return ToolMessage(content="validation error", tool_call_id="call-1")
+
+    empty_reply = ledger.wrap_tool_call(_request([]), handler)
+    assert passed == [[]]
+    assert isinstance(empty_reply, ToolMessage) and empty_reply.content == "validation error"
+
+    ledger.wrap_tool_call(
+        _request(["/workspace/projects/card/a.png", "/workspace/projects/card/a.png"]),
+        lambda _r: ToolMessage(content="duplicate path", tool_call_id="call-1"),
+    )
+    assert downloads == [["/workspace/projects/card/DELIVERY.json"]], (
+        "duplicate paths still use sha256sum instead of downloading the file"
+    )
