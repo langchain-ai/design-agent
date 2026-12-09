@@ -20,6 +20,7 @@ Report missing settings by name and never paste a key, token or `.env` line.
 | A render is missing a font | `uv run design-agent fonts verify`; `family` in `fonts.toml` must be the name inside the file |
 | Off-brand colours or a failed brand check | `uv run design-agent brand validate`, then `brand css` |
 | "The connection to the model stalled" or "stayed unavailable" | check the provider's status, then reply `continue` in the thread |
+| "The model provider rejected the API key in …" | the key in the variable it names is wrong or revoked: set a valid one (on MDA, in the deployment's environment), then send the message again |
 | Background news arrives a minute or two late on MDA | expected: MDA schedules land on the next minute |
 | "A restart may have stopped…" | a deploy or restart stopped helpers; ask the agent to resume them |
 | Paper "not connected" | Paper Desktop is closed or the bridge is down; boards still render in the sandbox |

@@ -6,7 +6,12 @@ import pytest
 
 from design_agent.config import ModelSpec, Settings
 from design_agent.models.cache import CachedChatAnthropic
-from design_agent.models.factory import GATEWAY_NATIVE_ROUTES, build_chat_model, resolve_model
+from design_agent.models.factory import (
+    GATEWAY_NATIVE_ROUTES,
+    build_chat_model,
+    key_variable,
+    resolve_model,
+)
 from design_agent.models.registry import (
     CAPABILITY_REGISTRY,
     GATEWAY_NATIVE_PROVIDERS,
@@ -306,3 +311,33 @@ def test_a_slack_name_mda_accepts_is_accepted(name: str) -> None:
 def test_a_slack_name_mda_would_reject_fails_before_the_deploy(name: str) -> None:
     with pytest.raises(ValueError, match="slack_name"):
         settings(slack_name=name)
+
+
+@pytest.mark.parametrize(
+    ("values", "variable"),
+    [
+        ({"model": "anthropic:claude-sonnet-5-5"}, "ANTHROPIC_API_KEY"),
+        ({"model": "openai:gpt-5.5"}, "OPENAI_API_KEY"),
+        (
+            {"model": "langsmith:anthropic/claude-sonnet-5-5", "langsmith_api_key": "ls"},
+            "LANGSMITH_API_KEY",
+        ),
+        (
+            {"model": "langsmith:openai/gpt-5.5", "langsmith_gateway_api_key": "gateway"},
+            "LANGSMITH_GATEWAY_API_KEY",
+        ),
+        (
+            {
+                "model": "openai:my-model",
+                "model_base_url": "https://llm.example.com/v1",
+                "model_api_key_env": "MY_LLM_KEY",
+            },
+            "MY_LLM_KEY",
+        ),
+        ({"model": "mistralai:mistral-large-latest"}, None),
+    ],
+)
+def test_the_key_variable_is_the_one_the_model_is_called_with(
+    values: dict[str, object], variable: str | None
+) -> None:
+    assert key_variable(settings(**values), "lead") == variable
