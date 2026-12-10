@@ -39,6 +39,9 @@
 
 ### Fixed
 
+- `config show` and `config set` now read `.env` with `python-dotenv` (matching the runtime loader
+  on quoted values, inline comments, and escapes) and remove duplicate assignments when updating a
+  key so a stale later line cannot shadow the new value.
 - A rejected model key (HTTP 401) fails the turn with a readable line naming the variable that holds
   the key (`The model provider rejected the API key in ANTHROPIC_API_KEY …`). Before, a deployment's
   chat showed only "An internal error occurred".
