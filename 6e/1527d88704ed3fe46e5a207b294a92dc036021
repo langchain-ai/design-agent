@@ -1,0 +1,47 @@
+.env.example
+  s_1f5f8cc8aeab20::t_d94e9945ee6a70 46
+src/design_agent/tools/images.py
+  s_1f5f8cc8aeab20::t_043dce2f83d5bd 320,326-327
+  s_1f5f8cc8aeab20::t_79f4588db66b57 47
+  s_1f5f8cc8aeab20::t_ea84b06745ab59 35
+  s_1f5f8cc8aeab20::t_ec73346e4f825c 300-301
+tests/unit/test_config_and_registry.py
+  s_1f5f8cc8aeab20::t_fe2a8a316624fd 86-129
+  s_1f5f8cc8aeab20::t_67d6d4c4df9bfa 130-131
+src/design_agent/config.py
+  s_1f5f8cc8aeab20::t_dd330ee1a76409 157-159
+  s_1f5f8cc8aeab20::t_3ace6b4cc58d2f 160-161
+src/design_agent/models/registry.py
+  s_1f5f8cc8aeab20::t_a57c144f094446 164-165
+tests/unit/test_host_tools.py
+  s_1f5f8cc8aeab20::t_ec4299703f34fe 223-231
+  s_1f5f8cc8aeab20::t_4292380a62c279 270
+  s_1f5f8cc8aeab20::t_451f973d83517d 278-287
+  s_1f5f8cc8aeab20::t_78488dc2657333 275,288-289,531
+docs/models.md
+  s_1f5f8cc8aeab20::t_cbfe69f00b7614 16-18
+CHANGELOG.md
+  s_1f5f8cc8aeab20::t_2d2ceb9bdde1c9 39-44
+src/design_agent/models/factory.py
+  s_1f5f8cc8aeab20::t_17352030de31e4 294
+  s_1f5f8cc8aeab20::t_5f8ab46c6032ea 400-405,418,421,426-427,429-432,435-436
+  s_1f5f8cc8aeab20::t_7aec861bded824 406-417,419-420,422-425,428,433-434
+  s_1f5f8cc8aeab20::t_4c627a38269622 25
+  s_1f5f8cc8aeab20::t_eafc7ced2fafaa 48-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6e1527d88704ed3fe46e5a207b294a92dc036021",
+  "prompts": {},
+  "sessions": {
+    "s_1f5f8cc8aeab20": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4faacfdb-bc3a-4372-9ee9-09f9c21f763a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "syachamaneni-lc <sreekara.yachamaneni@langchain.dev>"
+    }
+  }
+}
