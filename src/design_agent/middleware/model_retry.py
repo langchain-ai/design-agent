@@ -20,7 +20,9 @@ What the retry gives up on ends the lead's turn with one line (`ModelFailureBoun
 the run: the thread and the sandbox keep the work, so "continue" picks it up. Helpers have no
 boundary; their failure reaches the lead as news. A `CancelledError` (the platform stopping the
 run) is a `BaseException` and is never caught. A 4xx fails the same way every time, so it is not
-retried and still raises: someone has to fix it.
+retried and still raises: someone has to fix it. A rejected key (401) raises a
+`ModelConfigurationError` naming the variable that holds it, since the server shows that message in
+the chat and hides the provider's.
 
 Logs carry exception class names only; provider messages can hold request text.
 """
@@ -42,8 +44,11 @@ from langchain.agents.middleware import (
     ModelResponse,
     ModelRetryMiddleware,
 )
+from langchain_core.exceptions import ModelAuthenticationError
 from langchain_core.messages import AIMessage
 from langgraph.errors import GraphBubbleUp
+
+from design_agent.models.registry import ModelConfigurationError
 
 _LOGGER = logging.getLogger(__name__)
 _RETRYABLE_STATUS_CODES = {408, 409, 429}
@@ -91,6 +96,13 @@ _STALLS = (
 #: The one timeout that never reached a server, even when an SDK wraps it in a stall's class.
 _CONNECT_TIMEOUTS = (httpx.ConnectTimeout, httpx2.ConnectTimeout)
 _STATUS_ERRORS = (openai.APIStatusError, anthropic.APIStatusError)
+#: A 401: the provider refused the key. Only a new key fixes it. LangChain's class covers every
+#: provider it wraps; the SDK classes cover one raised raw from a stream.
+_REJECTED_KEY = (
+    ModelAuthenticationError,
+    openai.AuthenticationError,
+    anthropic.AuthenticationError,
+)
 
 FailureKind = Literal["transient", "stall"]
 
@@ -191,6 +203,10 @@ class ModelFailureBoundary(AgentMiddleware):
     history, a bug. The lead's alone -- see the module docstring.
     """
 
+    def __init__(self, key_variable: str | None) -> None:
+        super().__init__()
+        self.key_variable = key_variable
+
     async def awrap_model_call(
         self,
         request: ModelRequest,
@@ -201,6 +217,12 @@ class ModelFailureBoundary(AgentMiddleware):
         except GraphBubbleUp:
             raise
         except Exception as error:
+            if any(isinstance(cause, _REJECTED_KEY) for cause in exception_chain(error)):
+                key = f"the API key in {self.key_variable}" if self.key_variable else "its API key"
+                raise ModelConfigurationError(
+                    f"The model provider rejected {key} (HTTP 401). Set a valid key, then send "
+                    "your message again."
+                ) from error
             classified = _classify(error)
             if classified is None:
                 raise

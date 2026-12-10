@@ -56,6 +56,8 @@ PROVIDER_KEYS = {
     "openai": "openai_api_key",
     "google_genai": "google_api_key",
 }
+#: The gateway credential's settings, first set wins: its own key, else the LangSmith key.
+GATEWAY_KEYS = ("langsmith_gateway_api_key", "langsmith_api_key")
 #: Gemini before 3 thinks to a token budget, not a level.
 THINKING_BUDGETS = {"minimal": 512, "low": 1024, "medium": 8192, "high": 24576}
 #: Constructor arguments that pick an endpoint or carry a credential never come from
@@ -228,6 +230,19 @@ def missing_key(
     return None
 
 
+def key_variable(settings: Settings, role: Role) -> str | None:
+    """The variable holding the key `role`'s model is called with; None when the model's own
+    provider class reads it."""
+    spec = settings.role_model(role)
+    options = model_options(settings, role, spec)
+    if options.base_url is not None:
+        return options.api_key_env
+    if spec.via_gateway:
+        return (_gateway_key_field(settings) or GATEWAY_KEYS[0]).upper()
+    field = PROVIDER_KEYS.get(spec.provider)
+    return field.upper() if field is not None else None
+
+
 def _profile(
     settings: Settings,
     role: Role,
@@ -364,12 +379,19 @@ def _generic(settings: Settings, resolved: ResolvedModel, kwargs: dict[str, Any]
     return model
 
 
+def _gateway_key_field(settings: Settings) -> str | None:
+    """The first of `GATEWAY_KEYS` that holds a key."""
+    for field in GATEWAY_KEYS:
+        key = getattr(settings, field)
+        if key is not None and key.get_secret_value():
+            return field
+    return None
+
+
 def gateway_key(settings: Settings) -> str:
     """The gateway credential: its own key, else the LangSmith key; "" when there is neither."""
-    for key in (settings.langsmith_gateway_api_key, settings.langsmith_api_key):
-        if key is not None and key.get_secret_value():
-            return key.get_secret_value()
-    return ""
+    field = _gateway_key_field(settings)
+    return getattr(settings, field).get_secret_value() if field is not None else ""
 
 
 def named_key(env_name: str | None, project_root: Path | None) -> str | None:
