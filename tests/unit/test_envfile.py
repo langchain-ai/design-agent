@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from dotenv import dotenv_values
 
 from design_agent.envfile import EnvFileError, generate, known_keys, read_env, view, write_env
 
@@ -75,6 +76,9 @@ def test_quoted_values_with_inline_comments_and_escapes(tmp_path: Path) -> None:
         'HASH="a # b" # comment after hash\n'
         'ESCAPED="a\\\\\\"b" # backslash and quote\n'
         'TRAILING="a\\\\" # ends with backslash\n'
+        'TAB_ESC="a\\tb"\n'
+        'BASE="https://example.invalid"\n'
+        'DERIVED="${BASE}/v1"\n'
         "SINGLE='a\\\"b\\\\c' # single quotes keep \\\" literal\n"
         "SINGLE_HASH='x # y' # hash inside single quotes\n"
         'EMPTY_DQ="" # empty double quoted\n'
@@ -85,6 +89,9 @@ def test_quoted_values_with_inline_comments_and_escapes(tmp_path: Path) -> None:
         "HASH": "a # b",
         "ESCAPED": 'a\\"b',
         "TRAILING": "a\\",
+        "TAB_ESC": "a\tb",
+        "BASE": "https://example.invalid",
+        "DERIVED": "https://example.invalid/v1",
         "SINGLE": 'a\\"b\\c',
         "SINGLE_HASH": "x # y",
         "EMPTY_DQ": "",
@@ -104,6 +111,8 @@ def test_write_env_roundtrips_special_characters(project: Path) -> None:
     ]
     for sample in samples:
         write_env(project, {"DESIGN_AGENT_MODEL": sample})
+        loaded = dotenv_values(project / ".env")
+        assert (loaded["DESIGN_AGENT_MODEL"] or "") == sample
         assert read_env(project)["DESIGN_AGENT_MODEL"] == sample
 
 

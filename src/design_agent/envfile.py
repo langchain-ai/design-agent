@@ -15,8 +15,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotenv import dotenv_values
+
 _LINE = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$")
-_INLINE_COMMENT = re.compile(r"\s+#")
 _SECRET = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)$|^DATABASE_URL$|_TOKENS$")
 #: Keys `generate` may fill with a random value, and how.
 GENERATED = {
@@ -58,33 +59,6 @@ def known_keys(root: Path) -> dict[str, EnvKey]:
     return keys
 
 
-def _unquote(raw: str) -> str:
-    # As python-dotenv reads it: a `#` after whitespace starts a comment, even with no value before.
-    if raw[:1].isspace() and raw.lstrip().startswith("#"):
-        return ""
-    raw = raw.strip()
-    if raw[:1] in {'"', "'"}:
-        quote = raw[0]
-        escapes = {quote, "\\"}
-        out: list[str] = []
-        i = 1
-        while i < len(raw):
-            ch = raw[i]
-            if ch == "\\" and i + 1 < len(raw):
-                nxt = raw[i + 1]
-                out.append(nxt if nxt in escapes else f"\\{nxt}")
-                i += 2
-                continue
-            if ch == quote:
-                rest = raw[i + 1 :].strip()
-                if not rest or rest.startswith("#"):
-                    return "".join(out)
-                break
-            out.append(ch)
-            i += 1
-    return _INLINE_COMMENT.split(raw, maxsplit=1)[0].strip()
-
-
 def _quote(value: str) -> str:
     if any(c.isspace() or c in "#\"'\\" for c in value):
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -95,12 +69,7 @@ def read_env(root: Path) -> dict[str, str]:
     path = root / ".env"
     if not path.is_file():
         return {}
-    values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        match = _LINE.match(line)
-        if match:
-            values[match.group(1)] = _unquote(match.group(2))
-    return values
+    return {k: v or "" for k, v in dotenv_values(path).items()}
 
 
 def view(root: Path) -> list[dict[str, str | bool]]:
