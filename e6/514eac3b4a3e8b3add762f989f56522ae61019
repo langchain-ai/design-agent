@@ -1,0 +1,35 @@
+docs/deploy-mda.md
+  s_1f5f8cc8aeab20::t_184f5aa4a18a65 31-32
+docs/spec.md
+  s_1f5f8cc8aeab20::t_b8a615bc7977dd 886
+src/design_agent/models/factory.py
+  s_1f5f8cc8aeab20::t_c6b5dc9d7a3548 418
+  s_1f5f8cc8aeab20::t_36e43c2c31cb21 430-439
+  s_1f5f8cc8aeab20::t_9e52e95cf03c8b 52-62
+  s_1f5f8cc8aeab20::t_be14df347766ed 313-315
+CHANGELOG.md
+  s_1f5f8cc8aeab20::t_3f78b91f580467 40-45,47
+src/design_agent/config.py
+  s_1f5f8cc8aeab20::t_1c8981e4507a97 321
+tests/unit/test_config_and_registry.py
+  s_1f5f8cc8aeab20::t_c74f88b57175cb 125-176,179,181,188
+  s_1f5f8cc8aeab20::t_a481fc43b64d5b 177-178,180,182-187,189
+docs/models.md
+  s_1f5f8cc8aeab20::t_68c97631ec06a9 17-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e6514eac3b4a3e8b3add762f989f56522ae61019",
+  "prompts": {},
+  "sessions": {
+    "s_1f5f8cc8aeab20": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4faacfdb-bc3a-4372-9ee9-09f9c21f763a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "syachamaneni-lc <sreekara.yachamaneni@langchain.dev>"
+    }
+  }
+}
