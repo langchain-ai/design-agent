@@ -39,6 +39,10 @@
 
 ### Fixed
 
+- Inline image clamping and `look` now validate image decoding before sending (dropping unreadable
+  payloads with a short note when a message had no other blocks), cache clamped images across
+  turns and offload clamping off the event loop, clamp `data:` URL image blocks, and keep PNG only
+  for resized images with real transparency under 5 MB.
 - A rejected model key (HTTP 401) fails the turn with a readable line naming the variable that holds
   the key (`The model provider rejected the API key in ANTHROPIC_API_KEY …`). Before, a deployment's
   chat showed only "An internal error occurred".

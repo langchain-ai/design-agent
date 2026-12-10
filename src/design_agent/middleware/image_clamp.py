@@ -10,9 +10,11 @@ without its checkpoint being rewritten.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 from collections.abc import Awaitable, Callable
+from functools import lru_cache
 from typing import cast
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
@@ -21,20 +23,31 @@ from PIL import Image
 
 #: Long-edge cap, safely under the model API's 2000px limit for a request with many images.
 _MAX_EDGE = 1500
+#: Keep resized transparent images as PNG only when the encoded PNG stays within 5 MB.
+_MAX_PNG_BYTES = 5 * 1024 * 1024
+#: Cache decoded/shrunk image results so unchanged history images are not re-decoded every turn.
+_CACHE_SIZE = 128
+#: Placeholder when every block in a message was an unreadable or unsupported image.
+_DROPPED_IMAGE_NOTE = "[Image omitted: unreadable or unsupported format.]"
 #: The image formats the model API accepts, keyed by what Pillow reads from the bytes.
 _MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "GIF": "image/gif", "WEBP": "image/webp"}
 _Block = str | dict[str, object]
 
 
-def _shrink(data: object, media_type: object) -> tuple[str, str] | None:
-    """Return (base64, MIME) for a supported image, shrunk when oversized; None to drop it.
+def has_transparency(image: Image.Image) -> bool:
+    """True when `image` actually carries transparent pixels, not just an opaque alpha channel."""
+    if not image.has_transparency_data:
+        return False
+    band = (
+        image.getchannel("A") if "A" in image.getbands() else image.convert("RGBA").getchannel("A")
+    )
+    lo, _ = cast("tuple[int, int]", band.getextrema())
+    return lo < 255
 
-    Small images keep their exact bytes after decode validation; only the label is corrected.
-    Oversized images with transparency stay PNG so transparent pixels do not turn opaque black.
-    """
-    del media_type  # A label can be wrong; the bytes say what the image is.
-    if not isinstance(data, str):
-        return None
+
+@lru_cache(maxsize=_CACHE_SIZE)
+def _shrink_payload(data: str) -> tuple[str, str] | None:
+    """Validate and shrink a base64 image payload, cached by payload string."""
     try:
         with Image.open(io.BytesIO(base64.b64decode(data, validate=True))) as image:
             mime = _MEDIA_TYPES.get(image.format or "")
@@ -47,21 +60,34 @@ def _shrink(data: object, media_type: object) -> tuple[str, str] | None:
                 return data, mime
             scale = _MAX_EDGE / max(width, height)
             size = (max(1, round(width * scale)), max(1, round(height * scale)))
-            alpha = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
-            resized = image.convert("RGBA" if alpha else "RGB").resize(
-                size, Image.Resampling.LANCZOS
-            )
-            output = io.BytesIO()
-            if alpha:
+            if has_transparency(image):
+                resized = image.convert("RGBA").resize(size, Image.Resampling.LANCZOS)
+                output = io.BytesIO()
                 resized.save(output, format="PNG")
-                out_mime = "image/png"
-            else:
-                resized.save(output, format="JPEG", quality=82)
-                out_mime = "image/jpeg"
-            return base64.b64encode(output.getvalue()).decode("ascii"), out_mime
+                if output.tell() <= _MAX_PNG_BYTES:
+                    return base64.b64encode(output.getvalue()).decode("ascii"), "image/png"
+                output = io.BytesIO()
+                resized.convert("RGB").save(output, format="JPEG", quality=82)
+                return base64.b64encode(output.getvalue()).decode("ascii"), "image/jpeg"
+            resized = image.convert("RGB").resize(size, Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            resized.save(output, format="JPEG", quality=82)
+            return base64.b64encode(output.getvalue()).decode("ascii"), "image/jpeg"
     except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
         # Invalid image bytes are removed, and text in the message is kept.
         return None
+
+
+def _shrink(data: object, media_type: object) -> tuple[str, str] | None:
+    """Return (base64, MIME) for a supported image, shrunk when oversized; None to drop it.
+
+    Small images keep their exact bytes after decode validation; only the label is corrected.
+    Oversized images with real transparency stay PNG while under 5 MB, else fall back to JPEG.
+    """
+    del media_type  # A label can be wrong; the bytes say what the image is.
+    if not isinstance(data, str):
+        return None
+    return _shrink_payload(data)
 
 
 def _clamp_data_url(url: str) -> tuple[str, str] | None:
@@ -81,17 +107,6 @@ def _clamp_block(block: _Block) -> _Block | None:
     if isinstance(block, str):
         return block
     kind = block.get("type")
-    if kind == "tool_result":
-        inner = block.get("content")
-        if isinstance(inner, list):
-            original = cast("list[_Block]", inner)
-            clamped = [
-                clamped_item
-                for item in original
-                if (clamped_item := _clamp_block(item)) is not None
-            ]
-            return block if clamped == original else {**block, "content": clamped}
-        return block
     if kind == "image":
         source = block.get("source")
         if isinstance(source, dict) and source.get("type") == "base64":
@@ -159,6 +174,8 @@ def _clamp_request(request: ModelRequest) -> ModelRequest:
         # Message content is the dynamic boundary; all other data stays typed.
         original = cast(list[_Block], message.content)
         content = [result for block in original if (result := _clamp_block(block)) is not None]
+        if original and not content:
+            content = [{"type": "text", "text": _DROPPED_IMAGE_NOTE}]
         if content == original:
             messages.append(message)
         else:
@@ -182,4 +199,4 @@ class ImageClampMiddleware(AgentMiddleware):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
-        return await handler(_clamp_request(request))
+        return await handler(await asyncio.to_thread(_clamp_request, request))
