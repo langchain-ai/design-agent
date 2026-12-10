@@ -61,26 +61,6 @@ def thread_folder(out_dir: Path, thread_id: str) -> Path:
     return out_dir / f"{prefix}~{digest}"
 
 
-def _delivery_target(folder: Path, name: str, content: bytes) -> Path | None:
-    """Destination under `folder` that never overwrites a different file, or None when an
-    identical copy is already present at `name` or a numbered sibling."""
-    safe = delivered_name(name)
-    base = Path(safe)
-    stem, suffix = base.stem, base.suffix
-    candidate = folder / safe
-    index = 2
-    while candidate.exists():
-        if (
-            candidate.is_file()
-            and candidate.stat().st_size == len(content)
-            and candidate.read_bytes() == content
-        ):
-            return None
-        candidate = folder / f"{stem}-{index}{suffix}"
-        index += 1
-    return candidate
-
-
 @dataclass(frozen=True)
 class DeliveredFile:
     name: str
@@ -94,7 +74,7 @@ class DeliveryAdapter(Protocol):
 
 
 class LocalOutputAdapter:
-    """CLI and demo delivery: copy into `<out>/<thread>/`, never overwriting a different file."""
+    """CLI and demo delivery: copy into `<out>/<thread>/`; a newer file replaces the previous copy at the same name."""
 
     def __init__(self, out_dir: Path) -> None:
         self.out_dir = out_dir
@@ -106,9 +86,7 @@ class LocalOutputAdapter:
         folder = self.folder(thread_id)
         folder.mkdir(parents=True, exist_ok=True)
         for item in files:
-            target = _delivery_target(folder, item.name, item.content)
-            if target is not None:
-                target.write_bytes(item.content)
+            (folder / delivered_name(item.name)).write_bytes(item.content)
 
 
 #: LangSmith refuses larger attachments, and skips a name with a period in it.

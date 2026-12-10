@@ -163,19 +163,14 @@ def test_thread_folder_keeps_clean_ids_and_avoids_collisions(tmp_path: Path) -> 
         assert resolved.parent == tmp_path.resolve()
 
 
-def test_local_output_adapter_preserves_distinct_files_with_same_name(tmp_path: Path) -> None:
+def test_local_output_adapter_replaces_existing_file_with_latest_delivery(tmp_path: Path) -> None:
     adapter = LocalOutputAdapter(tmp_path)
     adapter.deliver("t-1", [DeliveredFile("card.png", b"v1")])
-    adapter.deliver("t-1", [DeliveredFile("card.png", b"v1")])
     adapter.deliver("t-1", [DeliveredFile("card.png", b"v2")])
-    adapter.deliver("t-1", [DeliveredFile("card.png", b"v2")])
-    adapter.deliver("t-1", [DeliveredFile("card.png", b"v3")])
 
     folder = adapter.folder("t-1")
-    assert sorted(p.name for p in folder.iterdir()) == ["card-2.png", "card-3.png", "card.png"]
-    assert (folder / "card.png").read_bytes() == b"v1"
-    assert (folder / "card-2.png").read_bytes() == b"v2"
-    assert (folder / "card-3.png").read_bytes() == b"v3"
+    assert sorted(p.name for p in folder.iterdir()) == ["card.png"]
+    assert (folder / "card.png").read_bytes() == b"v2"
 
 
 def test_ledger_passes_through_empty_paths_and_deduplicates_hash_lookup() -> None:
