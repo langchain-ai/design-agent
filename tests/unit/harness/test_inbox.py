@@ -194,3 +194,87 @@ def test_the_dedupe_key_names_the_thread_and_the_batch() -> None:
     assert dedupe_key("t-1", [one]).startswith("t-1:") != dedupe_key("t-2", [one]).startswith(
         "t-1:"
     )
+
+
+async def test_take_held_during_coalesce_does_not_wake_for_later_held_only_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(harness_inbox, "COALESCE_SECONDS", 0.05)
+    bus = ev.EventBus()
+    waker = FlakyWaker(bus, failures=0)
+    inbox, heard = _inbox(waker)
+
+    bus.publish(_event(ev.TASK_DONE, "script is in"))
+    await asyncio.sleep(0)  # let _deliver enter its coalesce sleep
+    assert [event.text for event in inbox.take_held("t-1")] == ["script is in"]
+
+    # A NEXT event lands before the cancelled coalesce timer would have elapsed.
+    bus.publish(_event(ev.TASK_PROGRESS, "layout halfway"))
+    await asyncio.sleep(0.08)
+
+    assert waker.calls == []
+    assert heard == []
+    box = inbox.box("t-1")
+    assert box is not None
+    assert box.delivery is None
+    assert [event.text for event in box.held] == ["layout halfway"]
+
+
+async def test_take_held_during_retry_backoff_clears_timer_and_resets_retry_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(harness_inbox, "COALESCE_SECONDS", 0.0)
+    monkeypatch.setattr(harness_inbox, "RETRY_SECONDS", (10.0,))
+    bus = ev.EventBus()
+    waker = FlakyWaker(bus, failures=2)  # first wake for job 1 fails; first wake for job 2 fails
+    inbox, heard = _inbox(waker)
+
+    bus.publish(_event(ev.TASK_DONE, "first finished"))
+    for _ in range(50):
+        if len(waker.calls) == 1:
+            break
+        await asyncio.sleep(0.005)
+    assert waker.calls == [["first finished"]]
+    await asyncio.sleep(0)  # enter the 10s retry backoff
+
+    # A lead turn drains the pending retry; no wake-up remains pending.
+    assert [event.text for event in inbox.take_held("t-1")] == ["first finished"]
+    box = inbox.box("t-1")
+    assert box is not None and box.delivery is None
+
+    # A fresh NOW event gets a new delivery with a fresh retry budget (not blocked on 10s backoff).
+    monkeypatch.setattr(harness_inbox, "RETRY_SECONDS", (0.0,))
+    bus.publish(_event(ev.WATCH_DONE, "second finished"))
+    await _delivery(inbox)
+
+    assert waker.calls == [["first finished"], ["second finished"], ["second finished"]]
+    assert heard == [(3, ["second finished"])]
+
+
+async def test_take_held_while_wake_is_in_flight_does_not_cancel_the_wake() -> None:
+    bus = ev.EventBus()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class SlowWaker(FlakyWaker):
+        async def wake(self, target: WakeTarget, message: str, *, dedupe_key: str) -> WakeReceipt:
+            started.set()
+            await release.wait()
+            return await super().wake(target, message, dedupe_key=dedupe_key)
+
+    waker = SlowWaker(bus, failures=0)
+    inbox, heard = _inbox(waker)
+
+    bus.publish(_event(ev.TASK_DONE, "script is in"))
+    await asyncio.wait_for(started.wait(), timeout=2)
+
+    bus.publish(_event(ev.TASK_PROGRESS, "poster half done"))
+    assert [event.text for event in inbox.take_held("t-1")] == ["poster half done"]
+    box = inbox.box("t-1")
+    assert box is not None and box.delivery is not None and not box.delivery.done()
+
+    release.set()
+    await _delivery(inbox)
+
+    assert waker.calls == [["script is in"]]
+    assert heard == [(1, ["script is in"])]

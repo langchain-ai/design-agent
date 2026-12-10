@@ -62,7 +62,7 @@ from design_agent.middleware.today import TodayMiddleware, ZoneFor, fixed_zone
 from design_agent.middleware.tracing import RunTagsMiddleware, TraceLinks, template_marker
 from design_agent.middleware.watch_tools import WatchToolsMiddleware
 from design_agent.middleware.workspace import WorkspaceStagerMiddleware
-from design_agent.models.factory import Role, build_chat_model, resolve_model
+from design_agent.models.factory import Role, build_chat_model, key_variable, resolve_model
 from design_agent.models.helpers import build_helper_model
 from design_agent.models.registry import ToolDisclosure, capabilities_for
 from design_agent.pipelines import PIPELINES
@@ -174,6 +174,8 @@ def build_agent_components(
         PaperPolicy.from_settings(settings) if any(s.name == PAPER for s in mcp_servers) else None
     )
 
+    lead_key = key_variable(settings, "lead")
+
     def guards(
         role: str, *, lead_agent: bool, disclosure: Any
     ) -> list[AgentMiddleware[Any, Any, Any]]:
@@ -199,6 +201,7 @@ def build_agent_components(
                 if isinstance(disclosure, AgentMiddleware)
                 else disclosure_for(disclosure, mcp_servers, selector, settings.mcp_max_tools),
                 servers=mcp_servers,
+                key_variable=lead_key,
             ),
         ]
 

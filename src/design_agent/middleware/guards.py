@@ -63,11 +63,12 @@ def model_guards(
     summaries: dict[str, str],
     disclosure: AgentMiddleware[Any, Any, Any] | None,
     servers: Sequence[McpServer],
+    key_variable: str | None,
 ) -> list[AgentMiddleware[Any, Any, Any]]:
     """The ordered guards for one agent (module doc). A fresh instance each: one per graph."""
     guards: list[AgentMiddleware[Any, Any, Any]] = [ImageClampMiddleware()]
     if lead:
-        guards.append(ModelFailureBoundary())
+        guards.append(ModelFailureBoundary(key_variable))
     guards += [
         StepBudgetMiddleware(delegated=not lead),
         TransientModelRetryMiddleware(),
