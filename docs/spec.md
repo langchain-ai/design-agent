@@ -883,6 +883,7 @@ OPENAI_API_KEY=
 GOOGLE_API_KEY=
 LANGSMITH_API_KEY=            # MDA deploy/dev, LangSmith sandboxes, tracing, optional gateway
 LANGSMITH_GATEWAY_API_KEY=
+LANGSMITH_GATEWAY=            # a regional gateway, https://<region>.gateway.smith.langchain.com
 
 # Runtime
 DESIGN_AGENT_RUNTIME=local          # local | mda | self_hosted

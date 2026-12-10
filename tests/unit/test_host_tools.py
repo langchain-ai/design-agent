@@ -16,7 +16,6 @@ from deepagents.backends.protocol import FileDownloadResponse, FileUploadRespons
 from design_agent.config import Settings
 from design_agent.tools.fetch import FetchRefused, build_fetch_tool, check_url, public_address
 from design_agent.tools.images import (
-    GATEWAY_GOOGLE,
     GOOGLE_API,
     GOOGLE_IMAGE_MODEL,
     OPENAI_IMAGE_MODEL,
@@ -221,6 +220,15 @@ def test_images_go_to_openai_with_its_key_else_through_the_gateway() -> None:
     assert gateway.url == "https://gateway.smith.langchain.com/openai/v1/images/generations"
     assert gateway.key == "lsv2-g"
 
+    regional = image_route(
+        _settings(
+            langsmith_gateway_api_key="lsv2-g",
+            langsmith_gateway="https://eu.gateway.smith.langchain.com",
+        )
+    )
+    assert regional is not None
+    assert regional.url == "https://eu.gateway.smith.langchain.com/openai/v1/images/generations"
+
     lead = image_route(
         _settings(model="langsmith:anthropic/claude-opus-5-5", langsmith_api_key="lsv2-l")
     )
@@ -259,12 +267,25 @@ def test_images_pick_a_provider_and_a_key_never_crosses_to_another() -> None:
     # the LangSmith key never goes to Google itself.
     for settings in (
         _settings(model="langsmith:google_genai/gemini-3.8-flash", langsmith_api_key="lsv2-l"),
+        _settings(model="langsmith:gemini/gemini-3.8-flash", langsmith_api_key="lsv2-l"),
         _settings(model="google_genai:gemini-3.8-flash", langsmith_gateway_api_key="lsv2-l"),
     ):
         via_gateway = image_route(settings)
         assert via_gateway is not None and via_gateway.provider == "google"
-        assert via_gateway.models_url == f"{GATEWAY_GOOGLE}/models"
+        assert via_gateway.models_url == "https://gateway.smith.langchain.com/gemini/v1beta/models"
         assert via_gateway.key == "lsv2-l" and "googleapis.com" not in via_gateway.models_url
+
+    regional_google = image_route(
+        _settings(
+            model="langsmith:gemini/gemini-3.8-flash",
+            langsmith_api_key="lsv2-l",
+            langsmith_gateway="https://eu.gateway.smith.langchain.com",
+        )
+    )
+    assert regional_google is not None
+    assert (
+        regional_google.models_url == "https://eu.gateway.smith.langchain.com/gemini/v1beta/models"
+    )
 
     anthropic_lead = image_route(
         _settings(model="langsmith:anthropic/claude-opus-5-5", langsmith_api_key="lsv2-l")
@@ -507,5 +528,5 @@ async def test_google_refusals_and_errors_say_why(monkeypatch: pytest.MonkeyPatc
     result = await tools["generate_image"].coroutine(
         prompt="x", sandbox_path="/workspace/projects/p/x.png", runtime=None
     )  # type: ignore[misc]
-    assert calls[0]["url"].startswith(GATEWAY_GOOGLE)
+    assert calls[0]["url"].startswith("https://gateway.smith.langchain.com/gemini/v1beta/")
     assert "LangSmith Gateway HTTP 424" in result and "no Google key" in result
