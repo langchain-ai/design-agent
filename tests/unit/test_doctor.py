@@ -8,7 +8,13 @@ from pathlib import Path
 import pytest
 
 from design_agent.config import Settings
-from design_agent.doctor import _check_mda_deploy, _check_models
+from design_agent.doctor import (
+    _check_mda_deploy,
+    _check_models,
+    deploy_model_key,
+    missing_model_key,
+)
+from design_agent.models.factory import missing_key, model_options
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -90,3 +96,115 @@ def test_a_model_nothing_describes_or_prices_runs_with_both_said(tmp_path: Path)
     registered = Settings(_env_file=None)  # type: ignore[call-arg]
     roles = [c for c in _check_models(registered, tmp_path) if c.name != "model:key"]
     assert {c.status for c in roles} == {"ok"}
+
+
+def test_custom_base_url_checks_its_named_key_not_the_provider_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("LOCAL_LLM_KEY", raising=False)
+    custom = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        model="openai:local-model",
+        model_base_url="https://llm.example/v1",
+        model_api_key_env="LOCAL_LLM_KEY",
+    )
+    spec = custom.lead_model()
+    options = model_options(custom, "lead", spec)
+
+    checks = {c.name: c for c in _check_models(custom, tmp_path)}
+    assert checks["model:key"].status == "warn"
+    assert "LOCAL_LLM_KEY" in checks["model:key"].detail
+    assert "OPENAI_API_KEY" not in checks["model:key"].detail
+    assert missing_key(custom, spec, options, tmp_path) == "LOCAL_LLM_KEY"
+    assert missing_model_key(custom, tmp_path) == "LOCAL_LLM_KEY"
+
+    # A blank value in `.env` also reports the named variable in both factory and doctor.
+    (tmp_path / ".env").write_text("LOCAL_LLM_KEY=\n")
+    assert missing_key(custom, spec, options, tmp_path) == "LOCAL_LLM_KEY"
+    assert missing_model_key(custom, tmp_path) == "LOCAL_LLM_KEY"
+
+    # Having OPENAI_API_KEY set must not mask a missing custom-endpoint key.
+    with_openai = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        model="openai:local-model",
+        model_base_url="https://llm.example/v1",
+        model_api_key_env="LOCAL_LLM_KEY",
+        openai_api_key="dummy-unused-provider-token",  # type: ignore[arg-type]
+    )
+    assert missing_model_key(with_openai, tmp_path) == "LOCAL_LLM_KEY"
+
+    # Reading the named key from project .env satisfies both doctor and ask without OPENAI_API_KEY.
+    (tmp_path / ".env").write_text("LOCAL_LLM_KEY=dummy-local-env-token\n")
+    checks = {c.name: c for c in _check_models(custom, tmp_path)}
+    assert checks["model:key"].status == "ok"
+    assert "LOCAL_LLM_KEY" in checks["model:key"].detail
+    assert "dummy-local-env-token" not in checks["model:key"].detail
+    assert missing_key(custom, spec, options, tmp_path) is None
+    assert missing_model_key(custom, tmp_path) is None
+
+    # Shell environment also satisfies it when .env is absent.
+    (tmp_path / ".env").unlink()
+    monkeypatch.setenv("LOCAL_LLM_KEY", "dummy-local-shell-token")
+    checks = {c.name: c for c in _check_models(custom, tmp_path)}
+    assert checks["model:key"].status == "ok"
+    assert "dummy-local-shell-token" not in checks["model:key"].detail
+    assert missing_model_key(custom, tmp_path) is None
+
+
+def test_custom_base_url_without_api_key_env_names_that_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    custom = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        model="openai:local-model",
+        model_base_url="https://llm.example/v1",
+        openai_api_key="dummy-unused-provider-token",  # type: ignore[arg-type]
+    )
+    spec = custom.lead_model()
+    options = model_options(custom, "lead", spec)
+    checks = {c.name: c for c in _check_models(custom, tmp_path)}
+    assert checks["model:key"].status == "warn"
+    assert "DESIGN_AGENT_MODEL_API_KEY_ENV" in checks["model:key"].detail
+    assert missing_key(custom, spec, options, tmp_path) == "DESIGN_AGENT_MODEL_API_KEY_ENV"
+    assert missing_model_key(custom, tmp_path) == "DESIGN_AGENT_MODEL_API_KEY_ENV"
+    assert deploy_model_key(custom) == "DESIGN_AGENT_MODEL_API_KEY_ENV"
+
+
+def test_mda_deploy_checks_the_custom_endpoint_key_in_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    monkeypatch.setenv("LOCAL_LLM_KEY", "dummy-shell-only-token")
+    custom = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        model="openai:local-model",
+        model_base_url="https://llm.example/v1",
+        model_api_key_env="LOCAL_LLM_KEY",
+    )
+    (root / ".env").write_text("OPENAI_API_KEY=dummy-unused-provider-token\n")
+    warn = _check_mda_deploy(root, custom)
+    assert warn.status == "warn"
+    assert "put LOCAL_LLM_KEY in .env" in warn.detail
+    assert "dummy-shell-only-token" not in warn.detail
+
+    (root / ".env").write_text("LOCAL_LLM_KEY=dummy-env-token\n")
+    ok = _check_mda_deploy(root, custom)
+    assert ok.status == "ok", ok.detail
+
+
+@pytest.mark.parametrize("bad_model", ["claude-opus-5-5", "langsmith:missing-slash"])
+def test_invalid_lead_model_spec_fails_model_check_without_crashing_doctor(
+    tmp_path: Path, bad_model: str
+) -> None:
+    root = _project(tmp_path)
+    bad = Settings(_env_file=None, model=bad_model)  # type: ignore[call-arg]
+    checks = {c.name: c for c in _check_models(bad, root)}
+    assert checks["model:lead"].status == "fail"
+    assert "model:key" not in checks
+    assert missing_model_key(bad, root) is None
+    assert deploy_model_key(bad) is None
+    deploy_check = _check_mda_deploy(root, bad)
+    assert deploy_check.status == "fail"
+    assert "ready for" not in deploy_check.detail

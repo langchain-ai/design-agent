@@ -13,9 +13,16 @@ from pathlib import Path
 from typing import Literal
 
 from design_agent.brand.schema import BrandPackError, load_brand_pack
-from design_agent.config import Settings
+from design_agent.config import ModelOptions, ModelSpec, Settings
 from design_agent.harness.meter import price_of
-from design_agent.models.factory import PROVIDER_KEYS, ResolvedModel, Role, resolve_model
+from design_agent.models.factory import (
+    ResolvedModel,
+    Role,
+    key_variable,
+    missing_key,
+    model_options,
+    resolve_model,
+)
 from design_agent.models.registry import ModelConfigurationError, ToolDisclosure
 
 Status = Literal["ok", "warn", "fail"]
@@ -82,35 +89,40 @@ def _check_models(settings: Settings, root: Path | None = None) -> list[Check]:
             checks.append(Check(f"model:{role}", "fail", str(error)))
             continue
         checks.append(_model_check(role, resolved))
-    return checks + _check_model_key(settings)
+    return checks + _check_model_key(settings, root)
 
 
-def _check_model_key(settings: Settings) -> list[Check]:
-    """Whether the lead model's key is set, when it is one the settings hold."""
-    spec = settings.lead_model()
-    provider = spec.upstream.provider if spec.via_gateway else spec.provider
-    if spec.via_gateway:
-        has_key = (
-            settings.langsmith_gateway_api_key is not None or settings.langsmith_api_key is not None
-        )
-        return [
-            Check(
-                "model:key",
-                "ok" if has_key else "warn",
-                "LangSmith Gateway key " + ("set" if has_key else "missing"),
+def _lead_model(settings: Settings) -> tuple[ModelSpec, ModelOptions] | None:
+    try:
+        spec = settings.lead_model()
+    except ValueError:
+        return None
+    return spec, model_options(settings, "lead", spec)
+
+
+def _check_model_key(settings: Settings, root: Path | None = None) -> list[Check]:
+    """Whether the lead model's key is set, when it is one the settings or env hold."""
+    lead = _lead_model(settings)
+    if lead is None:
+        return []
+    spec, options = lead
+    if missing := missing_key(settings, spec, options, root):
+        if options.base_url is not None and not options.api_key_env:
+            detail = (
+                f"{missing} missing: {options.setting('BASE_URL')} needs it to name the "
+                "endpoint's key"
             )
-        ]
-    if field := PROVIDER_KEYS.get(provider):
-        has_key = getattr(settings, field) is not None
-        name = field.upper()
-        return [
-            Check(
-                "model:key",
-                "ok" if has_key else "warn",
-                f"{name} {'set' if has_key else 'missing: `demo` works without it, `ask` does not'}",
-            )
-        ]
-    return []
+        elif spec.via_gateway and options.base_url is None:
+            detail = "LangSmith Gateway key missing"
+        else:
+            detail = f"{missing} missing: `demo` works without it, `ask` does not"
+        return [Check("model:key", "warn", detail)]
+    variable = key_variable(settings, "lead")
+    if variable is None:
+        return []
+    if spec.via_gateway and options.base_url is None:
+        return [Check("model:key", "ok", "LangSmith Gateway key set")]
+    return [Check("model:key", "ok", f"{variable} set")]
 
 
 def _model_check(role: Role, resolved: ResolvedModel) -> Check:
@@ -143,16 +155,13 @@ def _model_check(role: Role, resolved: ResolvedModel) -> Check:
     )
 
 
-def missing_model_key(settings: Settings) -> str | None:
+def missing_model_key(settings: Settings, root: Path | None = None) -> str | None:
     """The setting the lead model needs and lacks, or None (the CLI checks this before a turn)."""
-    for check in _check_model_key(settings):
-        if check.status != "ok":
-            return (
-                check.detail.split(" ")[0]
-                if not check.detail.startswith("LangSmith")
-                else "LANGSMITH_GATEWAY_API_KEY"
-            )
-    return None
+    lead = _lead_model(settings)
+    if lead is None:
+        return None
+    spec, options = lead
+    return missing_key(settings, spec, options, root)
 
 
 def _check_brand(settings: Settings, root: Path) -> Check:
@@ -217,11 +226,15 @@ def _check_mda_project(root: Path) -> Check:
 
 def deploy_model_key(settings: Settings) -> str | None:
     """The `.env` key the deployed lead model needs, or None when it goes through the gateway."""
-    spec = settings.lead_model()
-    if spec.via_gateway:
+    lead = _lead_model(settings)
+    if lead is None:
         return None
-    field = PROVIDER_KEYS.get(spec.provider)
-    return field.upper() if field else None
+    spec, options = lead
+    if spec.via_gateway and options.base_url is None:
+        return None
+    return key_variable(settings, "lead") or (
+        options.setting("API_KEY_ENV") if options.base_url is not None else None
+    )
 
 
 def _check_mda_deploy(root: Path, settings: Settings | None = None) -> Check:
@@ -251,6 +264,11 @@ def _check_mda_deploy(root: Path, settings: Settings | None = None) -> Check:
         warnings.append("vendored skills differ from skills-lock.json (`skills verify`)")
     env_file = root / ".env"
     env = dotenv_values(env_file) if env_file.is_file() else {}
+    if settings is not None:
+        try:
+            settings.lead_model()
+        except ValueError as error:
+            problems.append(str(error))
     key = deploy_model_key(settings) if settings is not None else None
     if key and not (env.get(key) or "").strip():
         first.append(f"put {key} in .env (`config set {key}`); a deploy ships .env, not your shell")
