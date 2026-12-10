@@ -116,6 +116,28 @@ def test_delivered_files_download_for_their_owner_only(tmp_path: Path) -> None:
         assert api.get("/threads/t2/files/..%2F..%2Fsecrets", headers=A).status_code == 404
 
 
+def test_colon_and_long_thread_ids_list_and_download_without_colliding(tmp_path: Path) -> None:
+    long_id = "campaign-" + "a" * 80
+    with client(tmp_path) as api:
+        colon = api.post(
+            "/threads/team:launch/messages", json={"text": "Make the card."}, headers=A
+        ).json()
+        assert colon["files"] == ["card.txt"]
+        assert api.get("/threads/team:launch/files/card.txt", headers=A).content == b"card"
+
+        sibling = api.post(
+            "/threads/team-launch/messages", json={"text": "Hello."}, headers=B
+        ).json()
+        assert sibling["files"] == []
+        assert api.get("/threads/team-launch/files/card.txt", headers=B).status_code == 404
+
+        long_res = api.post(
+            f"/threads/{long_id}/messages", json={"text": "Make the card."}, headers=A
+        ).json()
+        assert long_res["files"] == ["card.txt"]
+        assert api.get(f"/threads/{long_id}/files/card.txt", headers=A).content == b"card"
+
+
 def test_the_api_refuses_to_start_without_callers(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="DESIGN_AGENT_API_TOKENS"):
         create_app(ROOT, Settings(_env_file=None, workspace_root=tmp_path))  # type: ignore[call-arg]

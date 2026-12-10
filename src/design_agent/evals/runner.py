@@ -120,7 +120,7 @@ async def run_task(
             list((state.values or {}).get("messages", [])), extra_replies=posted
         )
         run = _exec(runtime, thread)
-        result.grades = grade(task, trace, runtime.out_dir / thread, run)
+        result.grades = grade(task, trace, runtime.output_folder(thread), run)
         result.calls = len(trace.calls)
         result.failed_calls = sum(1 for c in trace.calls if not c.ok)
         result.repeated_calls = _repeated(trace)

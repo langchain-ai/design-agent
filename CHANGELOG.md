@@ -39,6 +39,9 @@
 
 ### Fixed
 
+- Local file delivery, CLI, demo, evals, and the HTTP API now resolve output folders with one
+  shared `thread_folder()` rule, so thread ids containing `:` or longer than 80 characters read and
+  write the same directory.
 - A rejected model key (HTTP 401) fails the turn with a readable line naming the variable that holds
   the key (`The model provider rejected the API key in ANTHROPIC_API_KEY …`). Before, a deployment's
   chat showed only "An internal error occurred".
