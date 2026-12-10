@@ -154,6 +154,11 @@ class Settings(BaseSettings):
     langsmith_gateway_api_key: SecretStr | None = Field(
         default=None, validation_alias=_alias("LANGSMITH_GATEWAY_API_KEY")
     )
+    langsmith_gateway: str | None = Field(
+        default=None, validation_alias=_alias("LANGSMITH_GATEWAY")
+    )
+    """The LangSmith Gateway's origin; only a LangSmith-hosted gateway is honored
+    (`models.factory.gateway_origin`)."""
 
     # Runtime and the designer's computer
     runtime: RuntimeName = "local"

@@ -31,8 +31,8 @@ from pydantic import JsonValue
 from design_agent.config import Settings
 from design_agent.models.factory import (
     GATEWAY_NATIVE_ROUTES,
-    GATEWAY_ORIGIN,
     gateway_key,
+    gateway_origin,
     named_key,
 )
 from design_agent.tools.files import WorkspaceError
@@ -44,7 +44,7 @@ Images = list[tuple[bytes, str]]
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 GOOGLE_API = "https://generativelanguage.googleapis.com/v1beta"
 #: The LangSmith Gateway's direct Google path, which passes Gemini API requests through.
-GATEWAY_GOOGLE = f"{GATEWAY_ORIGIN}/gemini/v1beta"
+GATEWAY_GOOGLE_ROUTE = "/gemini/v1beta"
 OPENAI_IMAGE_MODEL = "gpt-image-2.5-flare"
 #: Google makes images with Gemini image models through `generateContent` (Imagen is shut down).
 GOOGLE_IMAGE_MODEL = "gemini-nano-banana-2.1"
@@ -297,10 +297,8 @@ def image_routes(settings: Settings) -> ImageRoutes:
     try:
         lead = settings.lead_model()
         uses_gateway = uses_gateway or lead.via_gateway
-        lead_is_google = (lead.upstream if lead.via_gateway else lead).provider in (
-            "google",
-            "google_genai",
-        )
+        lead_provider = (lead.upstream if lead.via_gateway else lead).provider
+        lead_is_google = PREFIXES.get(lead_provider) == "google"
     except ValueError:
         pass
     gateway = gateway_key(settings) if uses_gateway else ""
@@ -319,13 +317,14 @@ def image_routes(settings: Settings) -> ImageRoutes:
     elif openai:
         openai_route = OpenAIImages(f"{OPENAI_BASE_URL}/images/generations", openai, "OpenAI")
     elif gateway:
-        url = f"{GATEWAY_ORIGIN}{GATEWAY_NATIVE_ROUTES['openai']}/images/generations"
+        url = f"{gateway_origin(settings)}{GATEWAY_NATIVE_ROUTES['openai']}/images/generations"
         openai_route = OpenAIImages(url, gateway, "the LangSmith Gateway")
     google_route: GeminiImages | None = None
     if google:
         google_route = GeminiImages(f"{GOOGLE_API}/models", google, "Google")
     elif gateway:
-        google_route = GeminiImages(f"{GATEWAY_GOOGLE}/models", gateway, "the LangSmith Gateway")
+        models_url = f"{gateway_origin(settings)}{GATEWAY_GOOGLE_ROUTE}/models"
+        google_route = GeminiImages(models_url, gateway, "the LangSmith Gateway")
     return ImageRoutes(
         openai=openai_route,
         google=google_route,

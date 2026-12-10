@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 from langchain_core.language_models import BaseChatModel
@@ -44,8 +45,10 @@ Role = ModelRole
 ROLES: tuple[Role, ...] = ("lead", "helper", "look", "tool_selector", "learning")
 VISION_ROLES: frozenset[Role] = frozenset({"lead", "helper", "look"})
 SDK_MAX_RETRIES = 0
-#: The gateway origin is pinned, never read from settings, so no setting can send its key elsewhere.
-GATEWAY_ORIGIN = "https://gateway.smith.langchain.com"
+#: The gateway's own host. `LANGSMITH_GATEWAY` may only name it or one of its regional hosts
+#: (`<region>.gateway.smith.langchain.com`), so no setting can send the gateway key elsewhere.
+GATEWAY_HOST = "gateway.smith.langchain.com"
+GATEWAY_ORIGIN = f"https://{GATEWAY_HOST}"
 #: Providers the gateway serves on their own API, which keeps their native features.
 GATEWAY_NATIVE_ROUTES = {"anthropic": "/anthropic", "openai": "/openai/v1"}
 #: The gateway's shared OpenAI-style route for every other provider (model ids `provider/model`).
@@ -288,7 +291,7 @@ def _construct(
         # Never "" -> provider key: a missing gateway key must fail at the gateway, not leak.
         kwargs.setdefault("api_key", gateway_key(settings))
         route = GATEWAY_NATIVE_ROUTES.get(upstream.provider, GATEWAY_SHARED_ROUTE)
-        kwargs.setdefault("base_url", GATEWAY_ORIGIN + route)
+        kwargs.setdefault("base_url", gateway_origin(settings) + route)
         if upstream.provider == "anthropic":
             return _anthropic(settings, replace(resolved, spec=upstream), kwargs)
         if upstream.provider == "openai":
@@ -392,6 +395,43 @@ def gateway_key(settings: Settings) -> str:
     """The gateway credential: its own key, else the LangSmith key; "" when there is neither."""
     field = _gateway_key_field(settings)
     return getattr(settings, field).get_secret_value() if field is not None else ""
+
+
+def gateway_origin(settings: Settings) -> str:
+    """The gateway origin `LANGSMITH_GATEWAY` names when it is a LangSmith-hosted gateway, else
+    the default. Anything else is refused with a warning, so the gateway key never leaves it."""
+    configured = (settings.langsmith_gateway or "").strip()
+    if not configured:
+        return GATEWAY_ORIGIN
+    host = _hosted_gateway_host(configured)
+    if host is not None:
+        return f"https://{host}"
+    warn_once(
+        f"LANGSMITH_GATEWAY is not a LangSmith-hosted gateway (https://*.{GATEWAY_HOST}); "
+        f"using {GATEWAY_ORIGIN}"
+    )
+    return GATEWAY_ORIGIN
+
+
+def _hosted_gateway_host(origin: str) -> str | None:
+    """The host of `origin` when it is exactly `https://<host>` on a LangSmith-hosted gateway."""
+    try:
+        url = urlsplit(origin)
+        has_port = url.port is not None
+    except ValueError:
+        return None
+    host = url.hostname or ""
+    is_bare_origin = (
+        url.scheme == "https"
+        and url.username is None
+        and url.password is None
+        and not has_port
+        and url.path in ("", "/")
+        and not url.query
+        and not url.fragment
+    )
+    is_hosted = host == GATEWAY_HOST or host.endswith(f".{GATEWAY_HOST}")
+    return host if is_bare_origin and is_hosted else None
 
 
 def named_key(env_name: str | None, project_root: Path | None) -> str | None:

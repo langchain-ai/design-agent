@@ -83,6 +83,52 @@ def test_a_gateway_openai_model_uses_the_openai_route() -> None:
     assert model.openai_api_base == "https://gateway.smith.langchain.com/openai/v1"  # type: ignore[attr-defined]
 
 
+def test_langsmith_gateway_selects_a_regional_langsmith_gateway() -> None:
+    regional = {
+        "langsmith_gateway_api_key": "lsv2_gateway",
+        "langsmith_gateway": "https://eu.gateway.smith.langchain.com/",
+    }
+    native = build_chat_model(settings(model="langsmith:openai/gpt-6-sol", **regional), "lead")
+    assert native.openai_api_base == "https://eu.gateway.smith.langchain.com/openai/v1"  # type: ignore[attr-defined]
+    shared = build_chat_model(settings(model="langsmith:moonshotai/Kimi-K3", **regional), "lead")
+    assert shared.openai_api_base == "https://eu.gateway.smith.langchain.com/v1"  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "configured",
+    [
+        "http://eu.gateway.smith.langchain.com",
+        "https://gateway.smith.langchain.com.example.com",
+        "https://evilgateway.smith.langchain.com",
+        "https://user@eu.gateway.smith.langchain.com",
+        "https://eu.gateway.smith.langchain.com:8443",
+        "https://eu.gateway.smith.langchain.com/elsewhere",
+        "https://eu.gateway.smith.langchain.com?next=https://example.com",
+        "https://example.com",
+        "not a url",
+    ],
+)
+def test_langsmith_gateway_never_sends_the_key_off_a_langsmith_gateway(
+    configured: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    s = settings(
+        model="langsmith:openai/gpt-6-sol",
+        langsmith_gateway_api_key="lsv2_gateway",
+        langsmith_gateway=configured,
+    )
+    model = build_chat_model(s, "lead")
+    assert model.openai_api_base == "https://gateway.smith.langchain.com/openai/v1"  # type: ignore[attr-defined]
+    assert "LANGSMITH_GATEWAY is not a LangSmith-hosted gateway" in caplog.text
+    assert "lsv2_gateway" not in caplog.text
+
+
+def test_the_gateways_gemini_provider_gets_geminis_repairs() -> None:
+    s = settings(
+        model="langsmith:gemini/gemini-3.8-flash", langsmith_gateway_api_key="lsv2_gateway"
+    )
+    assert build_chat_model(s, "lead").gemini_usage is True  # type: ignore[attr-defined]
+
+
 def test_custom_base_url_never_claims_native_search() -> None:
     proxied = capabilities_for(
         ModelSpec.parse("openai:gpt-6-sol"), base_url="https://proxy.example"
