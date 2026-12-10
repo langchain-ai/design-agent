@@ -30,6 +30,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool, tool
 from PIL import Image
 
+from design_agent.middleware.image_clamp import _MAX_PNG_BYTES, has_transparency
 from design_agent.middleware.meter import publish_usage
 from design_agent.tools.files import (
     BackendFor,
@@ -70,18 +71,27 @@ def _fit(path: str, raw: bytes) -> _Picture:
         size = image.size
         media_type = _MEDIA_TYPES.get(image.format or "")
         if media_type is not None and max(size) <= MAX_EDGE:
+            # Image.open reads only the header; decode now so truncated payloads fail here.
+            image.load()
             return _Picture(path, media_type, base64.b64encode(raw).decode(), size, size)
         frame = image.copy()
     frame.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)
-    alpha = frame.mode in ("RGBA", "LA") or (frame.mode == "P" and "transparency" in frame.info)
+    if has_transparency(frame):
+        rgba = frame.convert("RGBA")
+        out = io.BytesIO()
+        rgba.save(out, format="PNG")
+        if out.tell() <= _MAX_PNG_BYTES:
+            return _Picture(
+                path, "image/png", base64.b64encode(out.getvalue()).decode(), size, frame.size
+            )
+        out = io.BytesIO()
+        rgba.convert("RGB").save(out, format="JPEG", quality=85)
+        return _Picture(
+            path, "image/jpeg", base64.b64encode(out.getvalue()).decode(), size, frame.size
+        )
     out = io.BytesIO()
-    if alpha:
-        frame.convert("RGBA").save(out, format="PNG")
-        media_type = "image/png"
-    else:
-        frame.convert("RGB").save(out, format="JPEG", quality=85)
-        media_type = "image/jpeg"
-    return _Picture(path, media_type, base64.b64encode(out.getvalue()).decode(), size, frame.size)
+    frame.convert("RGB").save(out, format="JPEG", quality=85)
+    return _Picture(path, "image/jpeg", base64.b64encode(out.getvalue()).decode(), size, frame.size)
 
 
 async def _load(backend_for: BackendFor, runtime: ToolRuntime, path: str) -> _Picture | str:
