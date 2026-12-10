@@ -220,7 +220,7 @@ def missing_key(
     checked; another provider's class reads its own variable and says when it is missing."""
     if options.base_url is not None:
         if named_key(options.api_key_env, project_root) is None:
-            return options.setting("API_KEY_ENV")
+            return options.api_key_env or options.setting("API_KEY_ENV")
         return None
     if spec.via_gateway:
         return None if gateway_key(settings) else "LANGSMITH_GATEWAY_API_KEY"

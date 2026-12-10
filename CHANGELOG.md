@@ -39,6 +39,10 @@
 
 ### Fixed
 
+- `doctor`, `ask`, and `mda deploy` checks now use the same key rule as model construction (naming
+  the configured custom-endpoint key variable when it is missing or blank, reading project-root
+  `.env` from subfolders in `ask`, and reporting invalid `DESIGN_AGENT_MODEL` specs cleanly without
+  a traceback).
 - A rejected model key (HTTP 401) fails the turn with a readable line naming the variable that holds
   the key (`The model provider rejected the API key in ANTHROPIC_API_KEY …`). Before, a deployment's
   chat showed only "An internal error occurred".

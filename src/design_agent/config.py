@@ -29,6 +29,13 @@ SAMPLE_BRAND = Path("examples/brands/example-studio")
 DEFAULT_SANDBOX_IMAGE = "design-agent-sandbox:local"
 
 
+def _parse_gateway_model(model: str) -> tuple[str, str]:
+    provider, sep, name = model.partition("/")
+    if not sep or not provider or not name:
+        raise ValueError("a gateway model must look like 'langsmith:provider/model'")
+    return provider.lower(), name
+
+
 class ModelSpec(BaseModel):
     """A parsed `provider:model` string. `langsmith:provider/model` selects the optional gateway."""
 
@@ -42,7 +49,10 @@ class ModelSpec(BaseModel):
         provider, sep, model = raw.strip().partition(":")
         if not sep or not provider.strip() or not model.strip():
             raise ValueError(f"{setting} must look like 'provider:model', got {raw!r}")
-        return cls(provider=provider.strip().lower(), model=model.strip())
+        spec = cls(provider=provider.strip().lower(), model=model.strip())
+        if spec.via_gateway:
+            _parse_gateway_model(spec.model)
+        return spec
 
     @property
     def via_gateway(self) -> bool:
@@ -53,10 +63,8 @@ class ModelSpec(BaseModel):
         """The provider and model behind a gateway spec (`langsmith:anthropic/x` -> anthropic:x)."""
         if not self.via_gateway:
             return self
-        provider, sep, model = self.model.partition("/")
-        if not sep or not provider or not model:
-            raise ValueError("a gateway model must look like 'langsmith:provider/model'")
-        return ModelSpec(provider=provider.lower(), model=model)
+        provider, model = _parse_gateway_model(self.model)
+        return ModelSpec(provider=provider, model=model)
 
     def __str__(self) -> str:
         return f"{self.provider}:{self.model}"
