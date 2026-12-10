@@ -122,6 +122,71 @@ def test_langsmith_gateway_never_sends_the_key_off_a_langsmith_gateway(
     assert "lsv2_gateway" not in caplog.text
 
 
+@pytest.mark.parametrize("configured", ["true", "YES", "1", "false", "no", "0"])
+def test_langsmith_gateway_takes_langchains_on_and_off_values(
+    configured: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    s = settings(
+        model="langsmith:openai/gpt-6-sol",
+        langsmith_gateway_api_key="lsv2_gateway",
+        langsmith_gateway=configured,
+    )
+    model = build_chat_model(s, "lead")
+    assert model.openai_api_base == "https://gateway.smith.langchain.com/openai/v1"  # type: ignore[attr-defined]
+    assert "LANGSMITH_GATEWAY" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("model", "key", "endpoint_field", "endpoint"),
+    [
+        (
+            "anthropic:claude-opus-5-5",
+            "anthropic_api_key",
+            "anthropic_api_url",
+            "https://api.anthropic.com",
+        ),
+        ("openai:gpt-6-sol", "openai_api_key", "openai_api_base", "https://api.openai.com/v1"),
+        (
+            "google_genai:gemini-3.8-flash",
+            "google_api_key",
+            "base_url",
+            "https://generativelanguage.googleapis.com",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "gateway", ["https://eu.gateway.smith.langchain.com", "true", "https://example.com"]
+)
+def test_langsmith_gateway_never_reroutes_a_direct_model(
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    key: str,
+    endpoint_field: str,
+    endpoint: str,
+    gateway: str,
+) -> None:
+    for variable in (
+        "ANTHROPIC_API_URL",
+        "ANTHROPIC_BASE_URL",
+        "OPENAI_API_BASE",
+        "OPENAI_BASE_URL",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("LANGSMITH_GATEWAY", gateway)
+    monkeypatch.setenv("LANGSMITH_GATEWAY_API_KEY", "lsv2_gateway")
+    built = build_chat_model(settings(model=model, **{key: "provider-key"}), "lead")
+    assert getattr(built, endpoint_field) == endpoint
+
+
+def test_a_direct_model_keeps_its_providers_base_url_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LANGSMITH_GATEWAY", "https://eu.gateway.smith.langchain.com")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://anthropic-proxy.example")
+    s = settings(model="anthropic:claude-opus-5-5", anthropic_api_key="provider-key")
+    assert build_chat_model(s, "lead").anthropic_api_url == "https://anthropic-proxy.example"  # type: ignore[attr-defined]
+
+
 def test_the_gateways_gemini_provider_gets_geminis_repairs() -> None:
     s = settings(
         model="langsmith:gemini/gemini-3.8-flash", langsmith_gateway_api_key="lsv2_gateway"

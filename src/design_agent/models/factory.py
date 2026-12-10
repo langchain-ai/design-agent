@@ -49,6 +49,17 @@ SDK_MAX_RETRIES = 0
 #: (`<region>.gateway.smith.langchain.com`), so no setting can send the gateway key elsewhere.
 GATEWAY_HOST = "gateway.smith.langchain.com"
 GATEWAY_ORIGIN = f"https://{GATEWAY_HOST}"
+#: `LANGSMITH_GATEWAY` values LangChain reads as on (the default gateway) and as off.
+GATEWAY_ON = frozenset({"true", "1", "yes"})
+GATEWAY_OFF = frozenset({"false", "0", "no"})
+#: Each direct provider's own endpoint: its base-URL variables (first set wins), else its public
+#: API. While `LANGSMITH_GATEWAY` is on, LangChain sends a model built without a base URL, and its
+#: provider key, to the gateway, so direct models are given this one explicitly.
+DIRECT_ENDPOINTS: dict[str, tuple[tuple[str, ...], str]] = {
+    "anthropic": (("ANTHROPIC_API_URL", "ANTHROPIC_BASE_URL"), "https://api.anthropic.com"),
+    "openai": (("OPENAI_API_BASE", "OPENAI_BASE_URL"), "https://api.openai.com/v1"),
+    "google_genai": ((), "https://generativelanguage.googleapis.com"),
+}
 #: Providers the gateway serves on their own API, which keeps their native features.
 GATEWAY_NATIVE_ROUTES = {"anthropic": "/anthropic", "openai": "/openai/v1"}
 #: The gateway's shared OpenAI-style route for every other provider (model ids `provider/model`).
@@ -299,6 +310,9 @@ def _construct(
         # The shared route names the provider in the model id and answers the Responses API.
         kwargs.setdefault("use_responses_api", True)
         return _openai(settings, resolved, kwargs, gemini=upstream.provider in GOOGLE_PROVIDERS)
+    direct = DIRECT_ENDPOINTS.get(spec.provider)
+    if direct is not None and langsmith_gateway_on(settings):
+        kwargs.setdefault("base_url", _direct_endpoint(*direct))
     if spec.provider == "anthropic":
         return _anthropic(settings, resolved, kwargs)
     if spec.provider == "openai":
@@ -401,7 +415,7 @@ def gateway_origin(settings: Settings) -> str:
     """The gateway origin `LANGSMITH_GATEWAY` names when it is a LangSmith-hosted gateway, else
     the default. Anything else is refused with a warning, so the gateway key never leaves it."""
     configured = (settings.langsmith_gateway or "").strip()
-    if not configured:
+    if not configured or configured.lower() in GATEWAY_ON | GATEWAY_OFF:
         return GATEWAY_ORIGIN
     host = _hosted_gateway_host(configured)
     if host is not None:
@@ -411,6 +425,16 @@ def gateway_origin(settings: Settings) -> str:
         f"using {GATEWAY_ORIGIN}"
     )
     return GATEWAY_ORIGIN
+
+
+def langsmith_gateway_on(settings: Settings) -> bool:
+    """Whether `LANGSMITH_GATEWAY` turns LangChain's gateway routing on."""
+    configured = (settings.langsmith_gateway or "").strip().lower()
+    return bool(configured) and configured not in GATEWAY_OFF
+
+
+def _direct_endpoint(variables: tuple[str, ...], default: str) -> str:
+    return next((os.environ[name] for name in variables if os.environ.get(name)), default)
 
 
 def _hosted_gateway_host(origin: str) -> str | None:

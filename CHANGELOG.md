@@ -37,11 +37,14 @@
   connection can belong to each person (`owner = "user"`), so MDA asks whoever has not connected
   to sign in with a link and the agent then acts as them. `docs/integrations.md` sets each up.
 - `LANGSMITH_GATEWAY` picks a regional LangSmith Gateway (`https://<region>.gateway.smith.langchain.com`)
-  for models and images, so a deployment outside the US reaches its own region's gateway. Only a
-  LangSmith-hosted gateway is honored; any other value is refused with a warning and the default
-  gateway is used, so the gateway key never goes anywhere else.
+  for `langsmith:` models and images, so a deployment outside the US reaches its own region's
+  gateway. `true`/`1`/`yes` mean the default gateway and `false`/`0`/`no` mean none, as in
+  LangChain. Only a LangSmith-hosted gateway is honored; any other value is refused with a warning
+  and the default gateway is used, so the gateway key never goes anywhere else. Direct `anthropic:`,
+  `openai:` and `google_genai:` models keep their own endpoint (or their provider's base-URL
+  variable) while it is set, instead of LangChain sending them and their keys to the gateway.
 - `langsmith:gemini/<model>`, the gateway's own name for Google, gets the same Gemini handling as
-  `langsmith:google_genai/<model>`: thinking levels, usage counting and Gemini images.
+  `langsmith:google_genai/<model>`: Gemini usage counting and Gemini images.
 
 ### Fixed
 

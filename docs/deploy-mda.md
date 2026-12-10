@@ -28,7 +28,8 @@ Deploy LangChain's open-source design agent to my Slack workspace with Managed D
 ## What you need
 
 - A LangSmith Cloud account (Managed Deep Agents is in public beta) and an API key with deployment permission
-  (`LANGSMITH_API_KEY`; region via `LANGSMITH_ENDPOINT`). [Hosting is paid](https://www.langchain.com/pricing).
+  (`LANGSMITH_API_KEY`; region via `LANGSMITH_ENDPOINT`, and for `langsmith:` models outside the US,
+  that region's gateway via `LANGSMITH_GATEWAY`, see [Models](models.md)). [Hosting is paid](https://www.langchain.com/pricing).
 - A model key for your configured model ([Models](models.md)).
 - [uv](https://docs.astral.sh/uv/). Docker only if you want to test the sandbox recipe locally first.
 

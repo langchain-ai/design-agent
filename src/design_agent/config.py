@@ -318,6 +318,7 @@ class Settings(BaseSettings):
         "google_api_key",
         "langsmith_api_key",
         "langsmith_gateway_api_key",
+        "langsmith_gateway",
         "elevenlabs_api_key",
         "groq_api_key",
         "exa_api_key",
