@@ -11,7 +11,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
 RUN uv sync --frozen --no-dev --extra self-host --extra slack
-COPY instructions.md NOTICE.md ./
+COPY instructions.md NOTICE.md skills-lock.json ./
 COPY config ./config
 COPY skills ./skills
 COPY skill-binaries ./skill-binaries

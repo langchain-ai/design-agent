@@ -69,3 +69,15 @@ def test_binary_skill_files_reach_the_sandbox_beside_their_skill() -> None:
     staged = {str(asset.destination) for asset in build_manifest(ROOT, pack).assets}
     for font in fonts:
         assert f"/workspace/skills/{font.relative_to(ROOT / 'skill-binaries').as_posix()}" in staged
+
+
+def test_verify_runtime_skills_section_keeps_full_verify_strict(tmp_path: Path) -> None:
+    root = tmp_path / "deploy"
+    for name in ("skills", "skill-binaries", "licenses"):
+        shutil.copytree(ROOT / name, root / name, symlinks=True)
+    shutil.copy(ROOT / "skills-lock.json", root / "skills-lock.json")
+
+    assert verify(root, sections=("skills",)).ok
+    full = verify(root)
+    assert not full.ok
+    assert any(problem.startswith(".agents/skills/") for problem in full.problems)
