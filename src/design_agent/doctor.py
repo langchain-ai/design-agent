@@ -247,8 +247,12 @@ def _check_mda_deploy(root: Path, settings: Settings | None = None) -> Check:
         problems.append(
             f"Context Hub takes only UTF-8 text: move {', '.join(binary[:3])} to skill-binaries/"
         )
-    if not verify(root).ok:
-        warnings.append("vendored skills differ from skills-lock.json (`skills verify`)")
+    if not (root / "skills-lock.json").is_file():
+        warnings.append("skills-lock.json missing; skipped vendored skills check")
+    else:
+        sections = None if (root / ".agents" / "skills").is_dir() else ("skills",)
+        if not verify(root, sections=sections).ok:
+            warnings.append("vendored skills differ from skills-lock.json (`skills verify`)")
     env_file = root / ".env"
     env = dotenv_values(env_file) if env_file.is_file() else {}
     key = deploy_model_key(settings) if settings is not None else None

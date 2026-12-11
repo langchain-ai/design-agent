@@ -20,7 +20,7 @@ import json
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -149,9 +149,15 @@ def load_lock(root: Path) -> dict[str, Any]:
     return data
 
 
-def vendored_folders(lock: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+def vendored_folders(
+    lock: dict[str, Any],
+    *,
+    sections: Collection[str] | None = None,
+) -> Iterator[tuple[str, dict[str, Any]]]:
     """Every vendored skill as (its folder relative to the repository root, its lock entry)."""
     for section, base in ROOTS.items():
+        if sections is not None and section not in sections:
+            continue
         for name, entry in sorted(lock.get(section, {}).items()):
             yield f"{base}/{name}", entry
 
@@ -186,16 +192,22 @@ class VerifyResult:
         return not self.problems
 
 
-def verify(root: Path) -> VerifyResult:
+def verify(root: Path, *, sections: Collection[str] | None = None) -> VerifyResult:
     """Every vendored file matches the lock; nothing extra; nothing excluded is present."""
     lock = load_lock(root)
     upstreams: dict[str, dict[str, Any]] = lock["upstreams"]
+    folders = list(vendored_folders(lock, sections=sections))
+    checked_upstreams = (
+        upstreams.values()
+        if sections is None
+        else [upstreams[name] for name in sorted({entry["upstream"] for _, entry in folders})]
+    )
     problems: list[str] = []
     count = 0
-    for upstream in upstreams.values():
+    for upstream in checked_upstreams:
         if not (root / upstream["license_file"]).is_file():
             problems.append(f"missing upstream license {upstream['license_file']}")
-    for relative_folder, entry in vendored_folders(lock):
+    for relative_folder, entry in folders:
         if not (root / relative_folder).is_dir():
             problems.append(f"{relative_folder}: missing")
             continue

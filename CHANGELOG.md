@@ -39,6 +39,9 @@
 
 ### Fixed
 
+- `design-agent doctor` works inside the self-host image (#102): `deploy/self-host/Dockerfile`
+  copies `skills-lock.json`, `_check_mda_deploy` verifies only runtime `skills/` when coding-agent
+  `.agents/skills/` is not shipped, and a missing `skills-lock.json` warns instead of crashing.
 - A rejected model key (HTTP 401) fails the turn with a readable line naming the variable that holds
   the key (`The model provider rejected the API key in ANTHROPIC_API_KEY …`). Before, a deployment's
   chat showed only "An internal error occurred".

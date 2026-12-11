@@ -90,3 +90,35 @@ def test_a_model_nothing_describes_or_prices_runs_with_both_said(tmp_path: Path)
     registered = Settings(_env_file=None)  # type: ignore[call-arg]
     roles = [c for c in _check_models(registered, tmp_path) if c.name != "model:key"]
     assert {c.status for c in roles} == {"ok"}
+
+
+def test_self_host_dockerfile_copies_skills_lock() -> None:
+    dockerfile = (ROOT / "deploy" / "self-host" / "Dockerfile").read_text()
+    copy_lines = [line for line in dockerfile.splitlines() if line.strip().startswith("COPY ")]
+    assert any("skills-lock.json" in line for line in copy_lines)
+
+
+def test_self_host_layout_without_agent_skills_passes_and_detects_runtime_drift(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "app"
+    for name in ("skills", "skill-binaries", "licenses"):
+        shutil.copytree(ROOT / name, root / name, symlinks=True)
+    shutil.copy(ROOT / "skills-lock.json", root / "skills-lock.json")
+
+    ok = _check_mda_deploy(root)
+    assert ok.status == "ok", ok.detail
+
+    # Runtime skill drift is still flagged even when `.agents/skills` is absent.
+    (root / "skills" / "hyperframes" / "SKILL.md").write_text("modified\n")
+    drifted = _check_mda_deploy(root)
+    assert drifted.status == "warn"
+    assert "vendored skills differ" in drifted.detail
+
+
+def test_missing_skills_lock_warns_instead_of_crashing_doctor(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    (root / "skills-lock.json").unlink()
+    check = _check_mda_deploy(root)
+    assert check.status == "warn"
+    assert "skills-lock.json" in check.detail
