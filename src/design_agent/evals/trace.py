@@ -9,6 +9,9 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
+#: The status line the `execute` tool appends: any non-zero exit code is a failed call.
+_FAILED = re.compile(r"^\[Command failed with exit code -?\d+\]$", re.MULTILINE)
+
 
 @dataclass(frozen=True)
 class Call:
@@ -58,7 +61,7 @@ class Trace:
                             args=dict(call.get("args") or {}),
                             ok=result is not None
                             and result.status != "error"
-                            and "exit code 1" not in str(result.content)[-200:],
+                            and not _FAILED.search(str(result.content)),
                             result=str(result.content) if result is not None else "",
                         )
                     )

@@ -277,3 +277,19 @@ def test_a_board_a_helper_drew_counts_once_it_is_delivered() -> None:
 def test_a_blocked_report_may_say_it_could_not() -> None:
     said = trace_of(replies=["I couldn't make it at 400 px on one line, so here are two versions."])
     assert graders.BEHAVIORS["reports_blocked"](task("blocked-artifact"), said).passed
+
+
+@pytest.mark.parametrize("code", [1, 2, 9, 42, 127])
+def test_a_failed_command_is_a_failed_call_whatever_its_exit_code(code: int) -> None:
+    trace = trace_of(("execute", {"command": "x"}, f"oops\n[Command failed with exit code {code}]"))
+    assert not trace.calls[0].ok
+
+
+def test_a_command_that_prints_exit_code_text_but_succeeded_is_ok() -> None:
+    out = "log: previous job ended with exit code 1\n[Command succeeded with exit code 0]"
+    assert trace_of(("execute", {"command": "cat job.log"}, out)).calls[0].ok
+
+
+def test_an_offloaded_failed_command_is_a_failed_call() -> None:
+    out = "[Command failed with exit code 2]\n" + ("x" * 300)
+    assert not trace_of(("execute", {"command": "x"}, out)).calls[0].ok
