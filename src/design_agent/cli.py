@@ -156,7 +156,7 @@ async def _ask(
                     f"{spent.hit_ratio:.0%} of input read from cache)",
                     err=True,
                 )
-        folder = runtime.out_dir / thread
+        folder = runtime.output_folder(thread)
         if folder.is_dir():
             for path in sorted(folder.iterdir()):
                 click.echo(f"  {path}")

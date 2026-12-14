@@ -48,6 +48,9 @@
 
 ### Fixed
 
+- Local file delivery, CLI, demo, evals, and the HTTP API now resolve output folders with one
+  shared `thread_folder()` rule, so thread ids containing `:` or longer than 80 characters read and
+  write the same directory.
 - `doctor`, `ask`, and `mda deploy` checks now use the same key rule as model construction (naming
   the configured custom-endpoint key variable when it is missing or blank, reading project-root
   `.env` from subfolders in `ask`, and reporting invalid `DESIGN_AGENT_MODEL` specs cleanly without
