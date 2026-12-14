@@ -72,7 +72,7 @@
   the Responses API. It used Chat Completions, which refuses tool calls with a reasoning effort
   (`Function tools with reasoning_effort are not supported`), so the agent failed on its first
   message. A custom `…_BASE_URL` endpoint stays on Chat Completions.
-- Managed Deep Agents deploys from a GitHub repository build: `managed-deepagents` is pinned to an exact version (`==0.10.5`), which those builds require.
+- Managed Deep Agents deploys from a GitHub repository build: `managed-deepagents` is pinned to an exact version (`==0.11.2`), which those builds require.
 - Self-hosted and local: summarization no longer fails with `permission_denied` offloading history
   and images (#41). Deep Agents' artifacts go to `/workspace/.agent/`, which the agent can write.
 - Slack progress carries on as an updated message when Slack ends a long stream
@@ -80,8 +80,11 @@
 
 ### Changed
 
-- Managed Deep Agents 0.10.5, which needs Python 3.12. The channel a run came from is read from its
-  thread (`runtime.thread.origin`), as 0.11 requires. `DESIGN_AGENT_SLACK_TRIGGER_MODE` (`mention`,
+- Managed Deep Agents 0.11.2, which needs Python 3.12, `deepagents` 0.7.45, `langchain-core` 1.9 and
+  `langchain` 1.5. The channel a run came from is read from its thread (`runtime.thread.origin`).
+  The local sandbox image builds from `sandbox/image.Dockerfile` (`docker build -f
+  sandbox/image.Dockerfile sandbox/`): since 0.10.6 MDA builds a sandbox from `sandbox/Dockerfile`
+  and refuses one beside `setup.sh`, so `mda deploy` keeps baking `setup.sh` as before. `DESIGN_AGENT_SLACK_TRIGGER_MODE` (`mention`,
   `thread` or `all`) replaces `DESIGN_AGENT_SLACK_TRIGGER_ON_ALL_MESSAGES`. On MDA the platform
   works follow-ups into a running turn and drops an exact `[quiet]` reply itself.
 - Background helpers on Managed Deep Agents are MDA's async subagents. The lead starts one with

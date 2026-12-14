@@ -52,7 +52,7 @@ jobs:
         with:
           enable-cache: true
       - name: Build the sandbox image (the recipe probe runs inside the build)
-        run: docker build -t design-agent-sandbox:local sandbox/
+        run: docker build -f sandbox/image.Dockerfile -t design-agent-sandbox:local sandbox/
       - name: Install from the lockfile
         run: uv sync --frozen --all-extras --dev
       - name: Render smoke tests
