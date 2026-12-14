@@ -342,7 +342,13 @@ def eval_run(
     """Run tasks with real models and the Docker sandbox. Spends model and media money."""
     import time as _time
 
-    from design_agent.evals.runner import EVAL_ROOT, copy_task_files, run_task, write_report
+    from design_agent.evals.runner import (
+        EVAL_ROOT,
+        TaskResult,
+        copy_task_files,
+        run_task,
+        write_report,
+    )
     from design_agent.evals.tasks import load_tasks
 
     root = _root()
@@ -357,8 +363,11 @@ def eval_run(
         sys.exit(1)
     out_root = out or root / "workspace" / "out" / f"eval-{_time.strftime('%Y%m%d-%H%M%S')}"
 
-    async def run_all() -> list:  # type: ignore[type-arg]
-        results = []
+    def model_folder(model: str) -> Path:
+        return out_root / model.replace(":", "_").replace("/", "_")
+
+    async def run_all() -> list[TaskResult]:
+        results: list[TaskResult] = []
         for model in matrix:
             for task in chosen:
                 click.echo(f"{model} · {task.id} …")
@@ -366,7 +375,7 @@ def eval_run(
                     task,
                     root,
                     model,
-                    out_root / model.replace(":", "_").replace("/", "_"),
+                    model_folder(model),
                     set_brand=tasks.brand,
                 )
                 click.echo(
@@ -376,9 +385,8 @@ def eval_run(
         return results
 
     results = asyncio.run(run_all())
-    for folder in out_root.glob("*"):
-        if (folder / "files").is_dir():
-            copy_task_files(folder)
+    for model in dict.fromkeys(matrix):
+        copy_task_files(model_folder(model), [r for r in results if r.model == model])
     click.echo(f"Report: {write_report(results, tasks, out_root) / 'README.md'}")
 
 

@@ -29,6 +29,7 @@ from design_agent.middleware.meter import METER
 from design_agent.runtime.local import LocalRuntime, build_local_runtime
 from design_agent.runtime.sandbox import select_binding
 from design_agent.runtime.sandbox.docker import tar_of
+from design_agent.tools.delivery import thread_folder
 
 EVAL_ROOT = Path("tests") / "eval"
 
@@ -45,6 +46,7 @@ class TaskResult:
     repeated_calls: int = 0
     grades: list[Grade] = field(default_factory=list)
     note: str = ""
+    thread_id: str = ""
 
     @property
     def tool_precision(self) -> float:
@@ -102,7 +104,7 @@ async def run_task(
     )
     started = time.monotonic()
     deadline = started + task.budget.minutes * 60 * 1.5
-    result = TaskResult(task.id, model, "error")
+    result = TaskResult(task.id, model, "error", thread_id=thread)
     try:
         await _attach(runtime, task, project_root, thread)
         turns = [task.prompt, *task.follow_ups]
@@ -240,13 +242,21 @@ def write_report(results: Sequence[TaskResult], tasks: TaskSet, out_root: Path) 
     return out_root
 
 
-def copy_task_files(out_root: Path) -> None:
+def copy_task_files(out_root: Path, results: Sequence[TaskResult]) -> None:
     """Flatten delivered files into `files/<task>/` for review (they arrive per thread)."""
     files = out_root / "files"
-    for thread_dir in [p for p in files.glob("eval-*") if p.is_dir()]:
-        task = thread_dir.name.removeprefix("eval-").rsplit("-", 1)[0]
-        target = files / task
-        target.mkdir(exist_ok=True)
-        for item in thread_dir.iterdir():
-            shutil.move(str(item), target / item.name)
+    for result in results:
+        if not result.thread_id:
+            continue
+        thread_dir = thread_folder(files, result.thread_id)
+        if not thread_dir.is_dir():
+            continue
+        target = files / result.task
+        if thread_dir == target:
+            continue
+        items = list(thread_dir.iterdir())
+        if items:
+            target.mkdir(exist_ok=True)
+            for item in items:
+                shutil.move(str(item), target / item.name)
         thread_dir.rmdir()
