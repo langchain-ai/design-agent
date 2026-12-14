@@ -242,7 +242,7 @@ def test_only_capability_data_that_says_no_images_refuses_a_looking_role(
 
 
 def test_a_model_the_registry_lacks_is_described_by_its_langchain_profile() -> None:
-    s = settings(model="anthropic:claude-sonnet-4-5", anthropic_api_key="sk-test")
+    s = settings(model="anthropic:claude-opus-4-5", anthropic_api_key="sk-test")
     resolved = resolve_model(s, "lead", probe=True)
     assert resolved.caps.source == "profile" and resolved.caps.vision is True
     assert resolved.caps.disclosure is ToolDisclosure.PORTABLE_SELECTOR

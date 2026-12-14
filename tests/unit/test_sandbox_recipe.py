@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SETUP = (ROOT / "sandbox/setup.sh").read_text()
-DOCKERFILE = (ROOT / "sandbox/Dockerfile").read_text()
+DOCKERFILE = (ROOT / "sandbox/image.Dockerfile").read_text()
 
 
 def test_embedded_render_lock_is_current() -> None:

@@ -4,7 +4,7 @@ Each test runs in a fresh `design-agent-sandbox:local` container laid out like a
 repository read-only at /repo, a scratch /workspace with the sample brand at /workspace/brand, our
 skills at /workspace/skills and the gates at /workspace/tools (what the workspace stager uploads).
 
-    docker build -t design-agent-sandbox:local sandbox/
+    docker build -f sandbox/image.Dockerfile -t design-agent-sandbox:local sandbox/
     uv run pytest -q -m render tests/render/test_media_render.py
 """
 

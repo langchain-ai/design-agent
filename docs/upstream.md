@@ -3,7 +3,7 @@
 Seams this project works around today, each with what it does instead. Partner questions for
 HyperFrames and Paper are in [docs/partners/](partners/).
 
-## Managed Deep Agents (0.10.5)
+## Managed Deep Agents (0.11.2)
 
 | Ask | Why | Today |
 | --- | --- | --- |
