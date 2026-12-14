@@ -26,7 +26,7 @@ from design_agent.middleware.watch_tools import WATCHES
 from design_agent.runtime.profiles import RuntimeProfile
 from design_agent.runtime.sandbox import SandboxBinding, select_binding
 from design_agent.runtime.waker.local import InProcessWaker
-from design_agent.tools.delivery import DeliveryAdapter, LocalOutputAdapter
+from design_agent.tools.delivery import DeliveryAdapter, LocalOutputAdapter, thread_folder
 from design_agent.tools.mcp import McpServer
 
 Replies = Callable[[str, str], None]
@@ -92,6 +92,10 @@ class LocalRuntime:
     services: BackgroundServices
     replies: Replies
     _locks: dict[str, asyncio.Lock] = field(default_factory=dict)
+
+    def output_folder(self, thread_id: str) -> Path:
+        """Where local delivery writes files for `thread_id`."""
+        return thread_folder(self.out_dir, thread_id)
 
     def _config(self, thread_id: str, extra: Mapping[str, Any] | None = None) -> dict[str, Any]:
         return {

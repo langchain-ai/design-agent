@@ -36,12 +36,35 @@
   Notion, Linear, GitHub, Figma, Atlassian, Asana, Canva, Webflow and Box, and a server's
   connection can belong to each person (`owner = "user"`), so MDA asks whoever has not connected
   to sign in with a link and the agent then acts as them. `docs/integrations.md` sets each up.
+- `LANGSMITH_GATEWAY` picks a regional LangSmith Gateway (`https://<region>.gateway.smith.langchain.com`)
+  for `langsmith:` models and images, so a deployment outside the US reaches its own region's
+  gateway. `true`/`1`/`yes` mean the default gateway and `false`/`0`/`no` mean none, as in
+  LangChain. Only a LangSmith-hosted gateway is honored; any other value is refused with a warning
+  and the default gateway is used, so the gateway key never goes anywhere else. Direct `anthropic:`,
+  `openai:` and `google_genai:` models keep their own endpoint (or their provider's base-URL
+  variable) while it is set, instead of LangChain sending them and their keys to the gateway.
+- `langsmith:gemini/<model>`, the gateway's own name for Google, gets the same Gemini handling as
+  `langsmith:google_genai/<model>`: Gemini usage counting and Gemini images.
 
 ### Fixed
 
 - `config show` and `config set` now read `.env` with `python-dotenv` (matching the runtime loader
   on quoted values, inline comments, and escapes) and remove duplicate assignments when updating a
   key so a stale later line cannot shadow the new value.
+- Inline image clamping and `look` now validate image decoding before sending (dropping unreadable
+  payloads with a short note when a message had no other blocks), cache clamped images across
+  turns and offload clamping off the event loop, clamp `data:` URL image blocks, and keep PNG only
+  for resized images with real transparency under 5 MB.
+- Local file delivery, CLI, demo, evals, and the HTTP API now resolve output folders with one
+  shared `thread_folder()` rule, so thread ids containing `:` or longer than 80 characters read and
+  write the same directory.
+- `doctor`, `ask`, and `mda deploy` checks now use the same key rule as model construction (naming
+  the configured custom-endpoint key variable when it is missing or blank, reading project-root
+  `.env` from subfolders in `ask`, and reporting invalid `DESIGN_AGENT_MODEL` specs cleanly without
+  a traceback).
+- `design-agent doctor` works inside the self-host image (#102): `deploy/self-host/Dockerfile`
+  copies `skills-lock.json`, `_check_mda_deploy` verifies only runtime `skills/` when coding-agent
+  `.agents/skills/` is not shipped, and a missing `skills-lock.json` warns instead of crashing.
 - A rejected model key (HTTP 401) fails the turn with a readable line naming the variable that holds
   the key (`The model provider rejected the API key in ANTHROPIC_API_KEY …`). Before, a deployment's
   chat showed only "An internal error occurred".

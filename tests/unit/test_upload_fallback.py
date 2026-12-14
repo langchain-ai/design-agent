@@ -98,3 +98,18 @@ def test_an_untraced_run_or_an_oversized_file_is_not_confirmed(
     with pytest.raises(ValueError):
         TraceAttachmentAdapter().deliver("t", [DeliveredFile("a.png", b"xyz")])
     assert not run.attachments
+
+
+def test_colliding_sanitized_attachment_keys_are_both_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = RunTree(name="upload_files", run_type="tool")
+    monkeypatch.setattr("langsmith.run_helpers.get_current_run_tree", lambda: run)
+    TraceAttachmentAdapter().deliver(
+        "t",
+        [DeliveredFile("hero.png", b"png-bytes"), DeliveredFile("hero_png", b"raw-bytes")],
+    )
+    assert run.attachments == {
+        "hero_png": Attachment("image/png", b"png-bytes"),
+        "hero_png_2": Attachment("application/octet-stream", b"raw-bytes"),
+    }

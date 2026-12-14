@@ -107,7 +107,7 @@ async def _owned(request: Request, thread_id: str, caller: str, *, create: bool)
 
 
 def _files(runtime: LocalRuntime, thread_id: str) -> list[str]:
-    folder = runtime.out_dir / thread_id
+    folder = runtime.output_folder(thread_id)
     return sorted(p.name for p in folder.iterdir() if p.is_file()) if folder.is_dir() else []
 
 
@@ -224,7 +224,7 @@ def create_app(
     ) -> FileResponse:
         await _owned(request, thread_id, caller, create=False)
         state: ApiState = request.app.state.api
-        folder = (state.runtime.out_dir / thread_id).resolve()
+        folder = state.runtime.output_folder(thread_id).resolve()
         path = (folder / name).resolve()
         if path.parent != folder or not path.is_file():
             raise HTTPException(status_code=404, detail="no such file")
