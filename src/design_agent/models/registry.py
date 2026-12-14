@@ -161,7 +161,8 @@ UNKNOWN_MODEL = ModelCapabilities(
 )
 
 #: Providers whose effort is Gemini's thinking level (or, before Gemini 3, a token budget).
-GOOGLE_PROVIDERS = frozenset({"google_genai", "google_vertexai"})
+#: `gemini` is the LangSmith Gateway's name for Google (`langsmith:gemini/<model>`).
+GOOGLE_PROVIDERS = frozenset({"google_genai", "google_vertexai", "gemini"})
 #: The efforts a budget-thinking Gemini model is offered (`ModelCapabilities.thinking_budget`).
 BUDGET_EFFORTS = frozenset({"minimal", "low", "medium", "high"})
 

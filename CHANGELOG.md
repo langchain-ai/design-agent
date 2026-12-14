@@ -36,6 +36,15 @@
   Notion, Linear, GitHub, Figma, Atlassian, Asana, Canva, Webflow and Box, and a server's
   connection can belong to each person (`owner = "user"`), so MDA asks whoever has not connected
   to sign in with a link and the agent then acts as them. `docs/integrations.md` sets each up.
+- `LANGSMITH_GATEWAY` picks a regional LangSmith Gateway (`https://<region>.gateway.smith.langchain.com`)
+  for `langsmith:` models and images, so a deployment outside the US reaches its own region's
+  gateway. `true`/`1`/`yes` mean the default gateway and `false`/`0`/`no` mean none, as in
+  LangChain. Only a LangSmith-hosted gateway is honored; any other value is refused with a warning
+  and the default gateway is used, so the gateway key never goes anywhere else. Direct `anthropic:`,
+  `openai:` and `google_genai:` models keep their own endpoint (or their provider's base-URL
+  variable) while it is set, instead of LangChain sending them and their keys to the gateway.
+- `langsmith:gemini/<model>`, the gateway's own name for Google, gets the same Gemini handling as
+  `langsmith:google_genai/<model>`: Gemini usage counting and Gemini images.
 
 ### Fixed
 
@@ -43,6 +52,9 @@
   the configured custom-endpoint key variable when it is missing or blank, reading project-root
   `.env` from subfolders in `ask`, and reporting invalid `DESIGN_AGENT_MODEL` specs cleanly without
   a traceback).
+- `design-agent doctor` works inside the self-host image (#102): `deploy/self-host/Dockerfile`
+  copies `skills-lock.json`, `_check_mda_deploy` verifies only runtime `skills/` when coding-agent
+  `.agents/skills/` is not shipped, and a missing `skills-lock.json` warns instead of crashing.
 - A rejected model key (HTTP 401) fails the turn with a readable line naming the variable that holds
   the key (`The model provider rejected the API key in ANTHROPIC_API_KEY …`). Before, a deployment's
   chat showed only "An internal error occurred".
