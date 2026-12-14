@@ -88,7 +88,7 @@ async def run_demo(project_root: Path, settings: Settings | None = None) -> Demo
             binding.runner.stop_all()
     text = "\n\n".join(replies)
     failed = next((r for r in replies if r.startswith(FAILED)), "")
-    delivered = runtime.out_dir / thread_id
+    delivered = runtime.output_folder(thread_id)
     outputs, problems = _verify_outputs(delivered)
     if failed:
         problems.insert(0, failed.removeprefix(FAILED).strip())
