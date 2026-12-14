@@ -26,6 +26,7 @@ import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from design_agent.harness import events as ev
 from design_agent.harness import notices
@@ -79,6 +80,8 @@ class Inbox:
         self._bus = bus or ev.BUS
         self._on_delivered: list[Delivered] = []
         self._detach: Callable[[], None] | None = None
+        #: Delivery tasks currently executing `_wake` or `delivered`, which `take_held` must not cancel.
+        self._waking: set[asyncio.Task[Any]] = set()
         #: Per thread id.
         self.boxes: dict[str, ThreadInbox] = {}
 
@@ -132,6 +135,13 @@ class Inbox:
         if box is None or not (box.held or box.now):
             return []
         taken, box.now, box.held = [*box.now, *box.held], [], []
+        if (
+            box.delivery is not None
+            and not box.delivery.done()
+            and box.delivery not in self._waking
+        ):
+            box.delivery.cancel()
+            box.delivery = None
         return taken
 
     async def delivered(self, batch: Sequence[ev.Event]) -> None:
@@ -161,11 +171,14 @@ class Inbox:
         wake-up that went through counts as delivered.
         """
         failures = 0
+        task = asyncio.current_task()
         while box.now:
             await asyncio.sleep(RETRY_SECONDS[failures - 1] if failures else COALESCE_SECONDS)
-            batch, box.now, box.held = [*box.now, *box.held], [], []
-            if not batch:  # a lead turn took them meanwhile (`take_held`)
+            if not box.now:  # a lead turn took due events meanwhile (`take_held`)
                 return
+            batch, box.now, box.held = [*box.now, *box.held], [], []
+            if task is not None:
+                self._waking.add(task)
             try:
                 await self._wake(box, batch)
             except Exception as error:  # noqa: BLE001 - retried, then held for the next turn
@@ -187,6 +200,9 @@ class Inbox:
             else:
                 failures = 0
                 await self.delivered(batch)
+            finally:
+                if task is not None:
+                    self._waking.discard(task)
 
     def reset(self) -> None:
         """Forget every thread's inbox, cancelling pending deliveries (tests, shutdown)."""
@@ -194,6 +210,7 @@ class Inbox:
             if box.delivery is not None and not box.delivery.done():
                 box.delivery.cancel()
         self.boxes.clear()
+        self._waking.clear()
 
     def close(self) -> None:
         """Stop listening to the bus and forget every thread."""

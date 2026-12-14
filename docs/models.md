@@ -13,7 +13,11 @@ default; Google, Groq and Mistral are extras (`uv sync --extra google`), and any
 integration package works once installed. The LangSmith Gateway is an optional preset
 (`langsmith:anthropic/claude-opus-5-5` with `LANGSMITH_GATEWAY_API_KEY`, else `LANGSMITH_API_KEY`),
 never required. Anthropic and OpenAI models go through the gateway's native routes and keep every
-feature in the table below; other providers use its shared route.
+feature in the table below; other providers use its shared route. `LANGSMITH_GATEWAY` selects a
+regional gateway (`https://<region>.gateway.smith.langchain.com`), and `true`/`false` mean the
+default gateway or none, as in LangChain; a value that is not a LangSmith-hosted gateway is ignored
+with a warning, so the gateway key only ever goes to LangSmith. It only moves `langsmith:` models:
+direct `anthropic:`, `openai:` and `google_genai:` models keep their own endpoint.
 
 ## Roles
 

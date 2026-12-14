@@ -88,7 +88,7 @@ async def _ask(
     from design_agent.tools.paper import PaperPolicy, admit_paper_tools
 
     settings = Settings()
-    if needed := missing_model_key(settings):
+    if needed := missing_model_key(settings, root):
         click.echo(
             f"{needed} is not set, so the model cannot be reached. Set it with "
             f"`uv run design-agent config set {needed}=…`, or try `uv run design-agent demo`, "
