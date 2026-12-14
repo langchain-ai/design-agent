@@ -48,6 +48,10 @@
 
 ### Fixed
 
+- Inline image clamping and `look` now validate image decoding before sending (dropping unreadable
+  payloads with a short note when a message had no other blocks), cache clamped images across
+  turns and offload clamping off the event loop, clamp `data:` URL image blocks, and keep PNG only
+  for resized images with real transparency under 5 MB.
 - Local file delivery, CLI, demo, evals, and the HTTP API now resolve output folders with one
   shared `thread_folder()` rule, so thread ids containing `:` or longer than 80 characters read and
   write the same directory.

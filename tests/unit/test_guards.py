@@ -19,8 +19,8 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_core.tools import tool
 from PIL import Image
 
-from design_agent.middleware import model_retry
-from design_agent.middleware.image_clamp import _clamp_block
+from design_agent.middleware import image_clamp, model_retry
+from design_agent.middleware.image_clamp import ImageClampMiddleware, _clamp_block, _clamp_request
 from design_agent.middleware.skill_list import load_summaries, summarized
 from design_agent.middleware.today import Zone, note, readable
 from design_agent.middleware.tool_disclosure import ToolSearchMiddleware, search_header
@@ -90,6 +90,190 @@ def test_image_clamp_trusts_bytes_over_labels_and_shrinks_big_images() -> None:
         )
         is None
     )
+
+
+def test_image_clamp_drops_truncated_small_images_and_look_rejects_them() -> None:
+    from design_agent.middleware.look import _fit
+
+    for fmt, mime in (("PNG", "image/png"), ("GIF", "image/gif")):
+        raw = base64.b64decode(png(64, 64, fmt))
+        truncated = raw[: len(raw) // 2]
+        assert (
+            _clamp_block(
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": mime,
+                        "data": base64.b64encode(truncated).decode(),
+                    },
+                }
+            )
+            is None
+        )
+        with pytest.raises(OSError):
+            _fit("/workspace/broken.img", truncated)
+
+
+def test_image_clamp_preserves_alpha_only_for_real_transparency_and_respects_png_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from design_agent.middleware.look import _fit
+
+    # Oversized image with real transparent pixels stays PNG and keeps alpha.
+    rgba = Image.new("RGBA", (2000, 1000), (0, 0, 0, 0))
+    rgba.paste((10, 20, 30, 255), (500, 250, 1500, 750))
+    rgba_buf = io.BytesIO()
+    rgba.save(rgba_buf, format="PNG")
+    rgba_b64 = base64.b64encode(rgba_buf.getvalue()).decode()
+
+    image_clamp._shrink_payload.cache_clear()
+    clamped = _clamp_block(
+        {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": rgba_b64},
+        }
+    )
+    assert isinstance(clamped, dict)
+    assert clamped["source"]["media_type"] == "image/png"
+    with Image.open(io.BytesIO(base64.b64decode(clamped["source"]["data"]))) as out:
+        assert out.size == (1500, 750)
+        assert out.mode == "RGBA"
+        assert out.getpixel((0, 0))[3] == 0
+        assert out.getpixel((750, 375))[3] == 255
+    assert _fit("/workspace/logo.png", rgba_buf.getvalue()).media_type == "image/png"
+
+    # Oversized RGBA image where every pixel is opaque (alpha=255) uses JPEG instead of PNG.
+    opaque_rgba = Image.new("RGBA", (2000, 1000), (20, 40, 60, 255))
+    opaque_buf = io.BytesIO()
+    opaque_rgba.save(opaque_buf, format="PNG")
+    opaque_clamped = _clamp_block(
+        {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": base64.b64encode(opaque_buf.getvalue()).decode(),
+            },
+        }
+    )
+    assert isinstance(opaque_clamped, dict)
+    assert opaque_clamped["source"]["media_type"] == "image/jpeg"
+    assert _fit("/workspace/opaque.png", opaque_buf.getvalue()).media_type == "image/jpeg"
+
+    # Palette PNG with tRNS transparency also keeps alpha when resized.
+    palette = Image.new("P", (2000, 1000), 0)
+    palette.putpalette([0, 0, 0, 255, 255, 255] + [0] * 762)
+    pal_buf = io.BytesIO()
+    palette.save(pal_buf, format="PNG", transparency=0)
+    pal_clamped = _clamp_block(
+        {
+            "type": "image",
+            "base64": base64.b64encode(pal_buf.getvalue()).decode(),
+            "mime_type": "image/png",
+        }
+    )
+    assert isinstance(pal_clamped, dict) and pal_clamped["mime_type"] == "image/png"
+    with Image.open(io.BytesIO(base64.b64decode(pal_clamped["base64"]))) as out:
+        assert out.size == (1500, 750)
+        assert out.mode == "RGBA"
+        assert out.getpixel((0, 0))[3] == 0
+
+    # Transparent PNG exceeding the 5 MB PNG cap falls back to JPEG.
+    monkeypatch.setattr(image_clamp, "_MAX_PNG_BYTES", 100)
+    image_clamp._shrink_payload.cache_clear()
+    fallback = _clamp_block(
+        {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": rgba_b64},
+        }
+    )
+    assert isinstance(fallback, dict)
+    assert fallback["source"]["media_type"] == "image/jpeg"
+    image_clamp._shrink_payload.cache_clear()
+
+
+def test_image_clamp_caches_payloads_and_handles_data_urls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    small_webp = png(64, 64, "WEBP")
+    big_rgb = png(3000, 1000, "PNG")
+
+    # Standard LangChain image block with a data: URL (including stale mime_type if present).
+    data_url_block: dict[str, object] = {
+        "type": "image",
+        "url": f"data:application/octet-stream;base64,{small_webp}",
+        "mime_type": "application/octet-stream",
+    }
+    fixed_url = _clamp_block(data_url_block)
+    assert isinstance(fixed_url, dict)
+    assert fixed_url["url"] == f"data:image/webp;base64,{small_webp}"
+    assert fixed_url["mime_type"] == "image/webp"
+    assert _clamp_block(fixed_url) is fixed_url
+
+    resized_url = _clamp_block({"type": "image", "url": f"data:image/png;base64,{big_rgb}"})
+    assert isinstance(resized_url, dict) and str(resized_url["url"]).startswith(
+        "data:image/jpeg;base64,"
+    )
+    with Image.open(io.BytesIO(base64.b64decode(str(resized_url["url"]).split(",", 1)[1]))) as im:
+        assert im.size == (1500, 500)
+
+    assert _clamp_block({"type": "image", "url": "data:image/png;base64,bm90IGFuIGltYWdl"}) is None
+
+    # Repeated calls on the same payloads reuse the cache instead of decoding/resizing again.
+    image_clamp._shrink_payload.cache_clear()
+    opens = 0
+    real_open = Image.open
+
+    def counting_open(*args: Any, **kwargs: Any) -> Any:
+        nonlocal opens
+        opens += 1
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(Image, "open", counting_open)
+    small_block: dict[str, object] = {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/webp", "data": small_webp},
+    }
+    big_block: dict[str, object] = {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/png", "data": big_rgb},
+    }
+    for _ in range(3):
+        assert _clamp_block(small_block) is small_block
+        assert _clamp_block(big_block) is not None
+    assert opens == 2
+
+
+async def test_image_clamp_leaves_note_when_only_block_is_dropped_and_offloads_async() -> None:
+    bad_block: dict[str, object] = {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/png", "data": "bm90IGFuIGltYWdl"},
+    }
+    only_bad = HumanMessage(content=[bad_block])
+    with_text = HumanMessage(content=[{"type": "text", "text": "caption"}, bad_block])
+    request = SimpleNamespace(
+        messages=[only_bad, with_text],
+        override=lambda *, messages: SimpleNamespace(messages=messages),
+    )
+
+    clamped = _clamp_request(request)  # type: ignore[arg-type]
+    assert clamped.messages[0].content == [
+        {"type": "text", "text": image_clamp._DROPPED_IMAGE_NOTE}
+    ]
+    assert clamped.messages[1].content == [{"type": "text", "text": "caption"}]
+
+    seen: list[Any] = []
+
+    async def handler(req: Any) -> str:
+        seen.append(req)
+        return "ok"
+
+    middleware = ImageClampMiddleware()
+    assert await middleware.awrap_model_call(request, handler) == "ok"  # type: ignore[arg-type]
+    assert seen[0].messages[0].content == [
+        {"type": "text", "text": image_clamp._DROPPED_IMAGE_NOTE}
+    ]
 
 
 def test_history_drops_references_to_missing_tools_and_repair_folds_their_calls() -> None:
