@@ -3,6 +3,7 @@ started, printing each update (scripted model, folder sandbox)."""
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -98,3 +99,49 @@ def test_ask_attaches_files_to_the_sandbox(tmp_path: Path, monkeypatch: pytest.M
     assert result.exit_code == 0, result.output
     assert (tmp_path / "sb/workspace/attachments/layout.png").read_bytes() == b"\\x89PNG fake"
     assert any("/workspace/attachments/layout.png" in s for s in seen)
+
+
+def test_ask_checks_custom_endpoint_key_against_project_root_from_subfolder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_root = tmp_path / "proj"
+    subfolder = project_root / "nested"
+    subfolder.mkdir(parents=True)
+    for name in ("skills", "config", "examples", "fonts"):
+        shutil.copytree(ROOT / name, project_root / name)
+    shutil.copy(ROOT / "instructions.md", project_root / "instructions.md")
+    (project_root / ".env").write_text("LOCAL_LLM_KEY=dummy-root-token\n")
+    monkeypatch.chdir(subfolder)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("LOCAL_LLM_KEY", raising=False)
+    monkeypatch.setenv("DESIGN_AGENT_MODEL", "openai:local-model")
+    monkeypatch.setenv("DESIGN_AGENT_MODEL_BASE_URL", "https://llm.example/v1")
+    monkeypatch.setenv("DESIGN_AGENT_MODEL_API_KEY_ENV", "LOCAL_LLM_KEY")
+    monkeypatch.setenv("DESIGN_AGENT_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    monkeypatch.setattr(cli, "_root", lambda: project_root)
+
+    real = local.build_local_runtime
+    seen_roots: list[Path] = []
+    monkeypatch.setattr(
+        local,
+        "build_local_runtime",
+        lambda s, r, **kw: (
+            seen_roots.append(r)
+            or real(
+                s,
+                r,
+                model=ScriptedChatModel(steps=[lambda _m: reply("Hello from subfolder.")]),
+                binding=folder_binding(tmp_path / "sb", ROOT),
+                **kw,
+            )
+        ),
+    )
+    ok = CliRunner().invoke(cli.main, ["ask", "Hi", "--thread", "t-sub"])
+    assert ok.exit_code == 0, ok.output
+    assert seen_roots == [project_root]
+    assert "Hello from subfolder." in ok.output
+
+    (project_root / ".env").unlink()
+    missing = CliRunner().invoke(cli.main, ["ask", "Hi", "--thread", "t-sub-missing"])
+    assert missing.exit_code == 2
+    assert "LOCAL_LLM_KEY is not set" in missing.output

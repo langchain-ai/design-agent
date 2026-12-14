@@ -48,6 +48,10 @@
 
 ### Fixed
 
+- `doctor`, `ask`, and `mda deploy` checks now use the same key rule as model construction (naming
+  the configured custom-endpoint key variable when it is missing or blank, reading project-root
+  `.env` from subfolders in `ask`, and reporting invalid `DESIGN_AGENT_MODEL` specs cleanly without
+  a traceback).
 - `design-agent doctor` works inside the self-host image (#102): `deploy/self-host/Dockerfile`
   copies `skills-lock.json`, `_check_mda_deploy` verifies only runtime `skills/` when coding-agent
   `.agents/skills/` is not shipped, and a missing `skills-lock.json` warns instead of crashing.
