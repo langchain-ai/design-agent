@@ -48,6 +48,9 @@
 
 ### Fixed
 
+- `config show` and `config set` now read `.env` with `python-dotenv` (matching the runtime loader
+  on quoted values, inline comments, and escapes) and remove duplicate assignments when updating a
+  key so a stale later line cannot shadow the new value.
 - Inline image clamping and `look` now validate image decoding before sending (dropping unreadable
   payloads with a short note when a message had no other blocks), cache clamped images across
   turns and offload clamping off the event loop, clamp `data:` URL image blocks, and keep PNG only
