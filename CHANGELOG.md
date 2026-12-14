@@ -4,6 +4,11 @@
 
 ### Added
 
+- Browser use on Managed Deep Agents (`browser.py`): each thread gets its own LangSmith browser, so
+  the agent can open a site, screenshot it or record a walkthrough, and build stills or a video from
+  that (#67). The browser is its own machine with web access; the sandbox keeps no egress, and the
+  captures land in its `/workspace`. `media-production` routes "a video about this website" asks
+  through it. Local and self-hosted runs have no browser yet.
 - A one-paste prompt for coding agents in the README and `docs/deploy-mda.md`: install, keys, checks
   and deploy, asking before anything that bills. Tested from an empty folder.
 - `config set` with a bare key (`config set ANTHROPIC_API_KEY`) asks for the value with hidden input,

@@ -17,7 +17,8 @@ recorded in the project's `DELIVERY.json` so nothing is sent twice. Long work ru
 helpers in the same sandbox; their ends wake the lead.
 
 Trust boundaries: model output, user files, Slack events, canvas content, MCP metadata and web pages
-are data. Keys live in host tools; the sandbox has no credentials and no network by default.
+are data. Keys live in host tools; the sandbox has no credentials and no network by default. On MDA the
+browser (`browser.py`) is a separate machine that reaches the web and holds no keys.
 
 ## The lead and its helpers
 
@@ -92,6 +93,7 @@ keep the keys, and drop their results in as files:
 | Agent | `agent.py` (a `define_deep_agent` factory), `identity.py`, `memory.py`, `tools/mcp.py` | the same assembly in a FastAPI app |
 | Threads and memory | LangSmith; team and per-person memory layers (`memory.py`) | Postgres checkpointer and store; no memory layers |
 | Sandboxes | LangSmith sandboxes from your snapshot (`sandbox/__init__.py`) | containers on your Docker host |
+| Browser | a LangSmith browser per thread (`browser.py`); its captures land in the sandbox | none |
 | Slack | managed app (`channels/slack.py`) | your Bolt app, Socket Mode or signed HTTP |
 | Wake-ups and housekeeping | runtime schedules; `schedules/housekeeping.py` every 15 minutes | in-process waker and maintenance loop |
 | Skills | synced to Context Hub; binary files ship as deployment files | read from the checkout |

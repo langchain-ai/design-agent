@@ -17,6 +17,7 @@ HyperFrames and Paper are in [docs/partners/](partners/).
 | Expose a schedule run's Slack conversation and thread | after a restart, wake-up turns cannot find their Slack thread until a message run happens | progress reuses the thread's last known target |
 | Dedupe Slack's duplicate deliveries at ingress; react when a message is queued | duplicate events and a silent queue | not handled on MDA (the self-hosted adapter dedupes) |
 | An ignore list for `mda deploy` | it archives Git-ignored files (except `.env` and virtualenvs), so renders in `workspace/out/` count toward the 200 MB limit | `doctor` warns past 150 MB; clear old renders |
+| Browser use outside an MDA deployment | `define_browser` reaches the agent only through `mda build`; its middleware is not public API and needs a LangSmith browser | `browser.py` on MDA; locally and self-hosted there is no browser, and the agent asks for screenshots or uses `fetch_asset` |
 | Same-thread wake-ups for service-key callers, or agent-owned schedules without a channel | personal access tokens count as people since 0.10.2, but a thread started with a service key still can't be woken | the sentinel and in-process wake-ups cover it while the process lives |
 
 ## LangChain (1.4.6)
