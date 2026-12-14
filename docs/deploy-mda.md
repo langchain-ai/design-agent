@@ -153,6 +153,13 @@ follow-ups while a job runs ([surfaces](architecture/surfaces.md)).
 - **MCP servers** come from `config/mcp.toml` through `tools/mcp.py`. A server that needs
   credentials names an agent-owned workspace connection (`connection = "slug"`); header values are
   never compiled into the deployment.
+- **Browser.** `browser.py` gives each thread its own LangSmith browser, so "screenshot this site and
+  make a short video about it" works. It runs on its own machine that can reach the web, beside the
+  sandbox that still cannot; its screenshots and recordings (`browser_record`, an mp4) land in the
+  thread's `/workspace`. A person can take the window over to sign in (`browser_handoff`); no other
+  thread sees that session. To keep it to some sites, pass `allow_list` to `define_browser`; to
+  turn it off, delete `browser.py`. Each browser is a LangSmith sandbox and stops after 10 idle
+  minutes. Local and self-hosted runs have no browser.
 - **Studio.** `uv run mda dev` runs the project locally in LangSmith Studio.
 
 ## Upstream asks

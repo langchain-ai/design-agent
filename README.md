@@ -231,6 +231,7 @@ what Content Studio reads while it works. [Customization](docs/customization.md)
 | Voice, music, sound effects | `ELEVENLABS_API_KEY` | [sound skill](skills/sound/SKILL.md) |
 | The Paper canvas | `PAPER_MODE=local` with Paper Desktop, or `bridged` when deployed | [Paper](docs/partners/paper.md) |
 | Web search, your docs, other tools | MCP servers in `config/mcp.toml` | [Customization](docs/customization.md) |
+| Screenshots and walkthroughs of a live website | nothing on Managed Deep Agents: `browser.py` gives each thread a browser | [Deploy to MDA](docs/deploy-mda.md) |
 
 Once it's yours, ask it in Slack like you'd ask a designer:
 
