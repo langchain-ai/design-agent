@@ -77,6 +77,7 @@
   and images (#41). Deep Agents' artifacts go to `/workspace/.agent/`, which the agent can write.
 - Slack progress carries on as an updated message when Slack ends a long stream
   (`message_not_in_streaming_state`), instead of stopping.
+- Evals count every nonzero `execute` exit code as a failed call, including in line-numbered previews.
 
 ### Changed
 
