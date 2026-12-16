@@ -10,7 +10,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 #: The status line the `execute` tool appends: any non-zero exit code is a failed call.
-_FAILED = re.compile(r"^\[Command failed with exit code -?\d+\]$", re.MULTILINE)
+_FAILED = re.compile(r"\[Command failed with exit code -?\d+\]")
 
 
 @dataclass(frozen=True)

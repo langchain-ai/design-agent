@@ -293,3 +293,9 @@ def test_a_command_that_prints_exit_code_text_but_succeeded_is_ok() -> None:
 def test_an_offloaded_failed_command_is_a_failed_call() -> None:
     out = "[Command failed with exit code 2]\n" + ("x" * 300)
     assert not trace_of(("execute", {"command": "x"}, out)).calls[0].ok
+
+
+@pytest.mark.parametrize("code", [1, 2])
+def test_a_failed_command_in_a_line_numbered_preview_is_a_failed_call(code: int) -> None:
+    out = f"400  oops\n401  [Command failed with exit code {code}]"
+    assert not trace_of(("execute", {"command": "x"}, out)).calls[0].ok
