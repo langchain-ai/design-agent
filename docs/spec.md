@@ -289,7 +289,7 @@ Contract:
   notice lists what is still running. Replying `[quiet]` posts nothing.
 - A silent crash must surface: restarts produce "interrupted" notices, not silence.
 
-MDA implementation (managed-deepagents 0.10.5): helpers the lead starts are MDA async subagents.
+MDA implementation (managed-deepagents 0.11.2): helpers the lead starts are MDA async subagents.
 `agent.py` declares one, `worker`, which MDA builds as its own graph; each task runs on its own thread
 on the Agent Server and shares the lead's sandbox. The lead picks the task's model (any
 `provider:model`) and effort; the choice is checked by building the model, travels on the task's run
@@ -519,7 +519,7 @@ Server image (200 MB compressed archive limit); keep vendored skills lean and me
 | --- | --- | --- |
 | MDA managed sandbox | MDA | one sandbox per thread, adopted across deploys, baked from the recipe |
 | LangSmith Sandboxes (`LangSmithSandbox`) | self-hosted, local | same recipe via a published snapshot; needs `LANGSMITH_API_KEY` |
-| Docker sandbox runner | self-hosted, local | containers from `sandbox/Dockerfile`, one per thread, idle reaping, per-thread volume; only the runner touches the Docker socket; egress policy enforced; default for `demo` when Docker exists |
+| Docker sandbox runner | self-hosted, local | containers from `sandbox/image.Dockerfile`, one per thread, idle reaping, per-thread volume; only the runner touches the Docker socket; egress policy enforced; default for `demo` when Docker exists |
 | Host (development only) | local | runs renderers on the developer's machine; explicit flag; never in production |
 
 Partner sandboxes supported by Deep Agents (Daytona, Modal, Runloop, Vercel) are documented extension
@@ -821,7 +821,7 @@ LangSmith-free path, following the Paid Media Agent.
 
 ```text
 agent.py · identity.py · instructions.md · memory.py
-channels/slack.py · schedules/housekeeping.py · sandbox/{__init__.py,setup.sh,Dockerfile,README.md}
+channels/slack.py · schedules/housekeeping.py · sandbox/{__init__.py,setup.sh,image.Dockerfile,README.md}
 skills/<name>/                     runtime skills, ours and vendored (one level; see §10)
 src/design_agent/
   assembly.py · config.py · cli.py · doctor.py · demo.py · deployment.py
@@ -844,15 +844,15 @@ uv.lock · Dockerfile · docker-compose.yml · .env.example · skills-lock.json 
 Python 3.12+ (MDA 0.10 needs 3.12; it supports up to 3.14), uv, Pydantic v2, Ruff, mypy (strict for new modules; ported
 harness modules may start in a documented gradual list that shrinks to zero before v0.1), pytest,
 Node only inside the sandbox recipe. One `pyproject.toml`, one lockfile, explicit upper bounds on fast
-pre-1.0 packages (`managed-deepagents>=0.10.5,<0.11`, `deepagents>=0.7.30,<0.8` at the time of writing;
-never a `.devN` pin in a release).
+pre-1.0 packages (`managed-deepagents==0.11.2`, exact because GitHub-sourced MDA builds require it,
+and `deepagents>=0.7.45,<0.8` at the time of writing; never a `.devN` pin in a release).
 
 ### 18.3 CI
 
 - `ci.yml` (Python 3.12 and 3.13): lockfile install, Ruff, format, mypy, offline tests, scripted demo
   (render steps skipped without Docker, executed in the render job), MDA definition import smoke,
   `skills verify` (vendored checksums), ban-list scan, docs link check.
-- Render job: build `sandbox/Dockerfile`, run the recipe probe and the render smoke tests (§20.2).
+- Render job: build `sandbox/image.Dockerfile`, run the recipe probe and the render smoke tests (§20.2).
 - `secrets` job: pinned gitleaks over full history.
 - `compatibility.yml` weekly: `uv lock --upgrade`, latest stable MDA and Deep Agents, latest
   HyperFrames CLI and skills in a throwaway lock; run the suite; never auto-merge.

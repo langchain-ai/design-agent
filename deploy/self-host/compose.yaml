@@ -12,7 +12,9 @@ name: design-agent
 
 services:
   sandbox:
-    build: ../../sandbox
+    build:
+      context: ../../sandbox
+      dockerfile: image.Dockerfile
     image: design-agent-sandbox:local
     entrypoint: ["true"]
     restart: "no"

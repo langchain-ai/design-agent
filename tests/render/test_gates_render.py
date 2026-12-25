@@ -4,7 +4,7 @@ Each test runs the tools inside the locally built sandbox image with the sandbox
 workspace/tools/ at /workspace/tools, the sample brand at /workspace/brand, the gate fixtures at
 /workspace/fixtures (all read-only), and a scratch directory at /workspace/out.
 
-    docker build -t design-agent-sandbox:local sandbox/
+    docker build -f sandbox/image.Dockerfile -t design-agent-sandbox:local sandbox/
     uv run pytest -q -m render tests/render/test_gates_render.py
 """
 

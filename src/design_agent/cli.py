@@ -418,7 +418,9 @@ def sandbox() -> None:
 def sandbox_build(platform_: str | None) -> None:
     """Build the sandbox image the local Docker runner uses."""
     settings = Settings()
-    args = [_docker(), "build", "-t", settings.sandbox_image, str(_root() / "sandbox")]
+    sandbox = _root() / "sandbox"
+    dockerfile = str(sandbox / "image.Dockerfile")
+    args = [_docker(), "build", "-f", dockerfile, "-t", settings.sandbox_image, str(sandbox)]
     if platform_:
         args[2:2] = ["--platform", platform_]
     sys.exit(subprocess.call(args))  # noqa: S603 - fixed argv

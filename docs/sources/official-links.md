@@ -31,14 +31,16 @@ All MDA pages share the prefix `https://docs.langchain.com/langsmith/python/mana
   `Client.list_runs` (<https://docs.smith.langchain.com/reference/python/client>)
 - LangSmith sandboxes: <https://docs.langchain.com/langsmith/sandboxes> · regions:
   <https://docs.langchain.com/langsmith/regions-faq> · pricing: <https://www.langchain.com/pricing>
-- PyPI: <https://pypi.org/project/managed-deepagents/> (0.10.5 stable; `.devN` builds are cut from
+- PyPI: <https://pypi.org/project/managed-deepagents/> (0.11.2 stable; `.devN` builds are cut from
   feature branches, never pin them; 0.10 needs Python 3.12 although its metadata says 3.11) ·
-  <https://pypi.org/project/deepagents/> (0.7.30+). The 0.10 line moved a run's channel to
+  <https://pypi.org/project/deepagents/> (0.7.45+). The 0.10 line moved a run's channel to
   `runtime.thread.origin.channel` (`runtime.channel` goes in 0.11), replaced
   `trigger_on_all_messages` with `trigger_mode`, skips a reply of exactly `[quiet]`, adds steering
   and an async general-purpose subagent to every agent, honors `fs_capacity_bytes` for
   `docker_image` bakes (0.9.5), and makes new Agent Servers serverless unless
-  `--agent-server-type dedicated`.
+  `--agent-server-type dedicated`. 0.10.6 builds the sandbox from `sandbox/Dockerfile` when there
+  is one and refuses it beside `setup.sh` or a `docker_image`, so the local image's recipe is
+  `sandbox/image.Dockerfile`. 0.11 needs `deepagents` 0.7.45 and `langchain-core` 1.9.
 - SDK source is private to LangChain staff (`langchain-ai/managed-deepagents-sdk`; its
   examples directory holds the MIT-licensed lineage of the internal agent). Builders with access
   may read it for current behavior, but the public repository depends only on the published package

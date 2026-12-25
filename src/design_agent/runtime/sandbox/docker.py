@@ -1,4 +1,4 @@
-"""The Docker sandbox runner: one container per thread, built from `sandbox/Dockerfile`.
+"""The Docker sandbox runner: one container per thread, built from `sandbox/image.Dockerfile`.
 
 Only this module touches the Docker socket; containers never see it. Each thread gets a container
 and a named volume mounted at `/workspace`, so files survive an idle stop while processes do not,
@@ -177,7 +177,8 @@ class DockerSandboxRunner:
         if found.returncode != 0:
             return False, (
                 f"sandbox image {self.image} is not built; run "
-                f"`docker build -t {self.image} sandbox/` (or `design-agent sandbox build`)"
+                f"`docker build -f sandbox/image.Dockerfile -t {self.image} sandbox/` "
+                "(or `design-agent sandbox build`)"
             )
         return True, "ok"
 
