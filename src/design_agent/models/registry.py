@@ -101,12 +101,12 @@ def _claude(
     )
 
 
-def _openai(default_effort: str) -> ModelCapabilities:
+def _openai(default_effort: str, *, efforts: frozenset[str] = OPENAI_EFFORTS) -> ModelCapabilities:
     return ModelCapabilities(
         provider="openai",
         vision=True,
         disclosure=ToolDisclosure.PROVIDER_NATIVE,
-        efforts=OPENAI_EFFORTS,
+        efforts=efforts,
         default_effort=default_effort,
         context_window=1_050_000,
         max_output_tokens=128_000,
@@ -121,9 +121,8 @@ CAPABILITY_REGISTRY: dict[str, ModelCapabilities] = {
     "anthropic:claude-opus-5-5": _claude("high"),
     "anthropic:claude-fable-5-1": _claude("high"),
     "anthropic:claude-sonnet-5-5": _claude("high"),
-    # No effort parameter: a fast, cheap model for `look` and the tool selector.
-    "anthropic:claude-haiku-5-5": _claude(None, efforts=frozenset()),
-    "openai:gpt-6.1-sol": _openai("medium"),
+    "anthropic:claude-haiku-5-5": _claude(None),
+    "openai:gpt-6.1-sol": _openai("medium", efforts=OPENAI_EFFORTS - {"none"}),
     "openai:gpt-6-sol": _openai("medium"),
     "openai:gpt-5.6-sol": _openai("medium"),
     "google_genai:gemini-3.6-flash": ModelCapabilities(

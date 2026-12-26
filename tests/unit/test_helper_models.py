@@ -43,7 +43,11 @@ def test_an_effort_is_capped_then_clamped_to_what_the_model_takes() -> None:
     assert isinstance(gemini, HelperChoice) and gemini.effort == "high"
     assert gemini.disclosure is ToolDisclosure.PORTABLE_SELECTOR
     haiku = choose_helper_model(settings(), "anthropic:claude-haiku-5-5", "max")
-    assert isinstance(haiku, HelperChoice) and haiku.effort is None, "it takes no effort setting"
+    assert isinstance(haiku, HelperChoice) and haiku.effort == "max"
+    assert build_helper_model(settings(), haiku.model, haiku.effort).thinking == {  # type: ignore[attr-defined]
+        "type": "adaptive"
+    }
+    assert build_helper_model(settings(), haiku.model).thinking is None  # type: ignore[attr-defined]
 
 
 def test_any_model_langchain_builds_is_accepted() -> None:
