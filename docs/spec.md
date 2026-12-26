@@ -769,7 +769,7 @@ same capabilities and produces the same files. Presentation and timing may diffe
   model key. Regions: GCP US (default), GCP EU, GCP APAC, AWS US via `LANGSMITH_ENDPOINT`.
 - Project layout follows MDA conventions: root `agent.py` (named `agent` export), `instructions.md`,
   `identity.py`, `channels/slack.py`, `schedules/housekeeping.py`, `sandbox/__init__.py` +
-  `sandbox/setup.sh`, `memory.py`, optional `tools/mcp.py`, `skills/<name>/SKILL.md`,
+  `sandbox/setup.sh`, `memory.py`, `browser.py`, optional `tools/mcp.py`, `skills/<name>/SKILL.md`,
   `[tool.mda] python-version` in `pyproject.toml`. Do not author `langgraph.json`.
 - `uv run mda deploy` on the project as it is, after `doctor` (brand pack, fonts, manifest, `.env`
   review — MDA forwards every non-reserved `.env` key as a deployment secret and archives ordinary
@@ -820,7 +820,7 @@ LangSmith-free path, following the Paid Media Agent.
 ### 18.1 Layout (target)
 
 ```text
-agent.py · identity.py · instructions.md · memory.py
+agent.py · browser.py · identity.py · instructions.md · memory.py
 channels/slack.py · schedules/housekeeping.py · sandbox/{__init__.py,setup.sh,Dockerfile,README.md}
 skills/<name>/                     runtime skills, ours and vendored (one level; see §10)
 src/design_agent/
