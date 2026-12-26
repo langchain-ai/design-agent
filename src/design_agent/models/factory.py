@@ -346,7 +346,7 @@ def _anthropic(
         kwargs.setdefault("api_key", settings.anthropic_api_key.get_secret_value())
     if resolved.effort is not None:
         kwargs.setdefault("effort", resolved.effort)
-    if resolved.caps.adaptive_thinking:
+    if resolved.caps.adaptive_thinking and resolved.effort is not None:
         kwargs.setdefault("thinking", {"type": "adaptive"})
     if resolved.max_output_tokens is not None:
         kwargs.setdefault("max_tokens", resolved.max_output_tokens)
