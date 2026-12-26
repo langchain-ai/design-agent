@@ -30,7 +30,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool, tool
 from PIL import Image
 
-from design_agent.middleware.image_clamp import _MAX_PNG_BYTES, has_transparency
+from design_agent.middleware.image_clamp import encode_image, has_transparency
 from design_agent.middleware.meter import publish_usage
 from design_agent.tools.files import (
     BackendFor,
@@ -74,24 +74,10 @@ def _fit(path: str, raw: bytes) -> _Picture:
             # Image.open reads only the header; decode now so truncated payloads fail here.
             image.load()
             return _Picture(path, media_type, base64.b64encode(raw).decode(), size, size)
-        frame = image.copy()
+        frame = image.convert("RGBA" if has_transparency(image) else "RGB")
     frame.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)
-    if has_transparency(frame):
-        rgba = frame.convert("RGBA")
-        out = io.BytesIO()
-        rgba.save(out, format="PNG")
-        if out.tell() <= _MAX_PNG_BYTES:
-            return _Picture(
-                path, "image/png", base64.b64encode(out.getvalue()).decode(), size, frame.size
-            )
-        out = io.BytesIO()
-        rgba.convert("RGB").save(out, format="JPEG", quality=85)
-        return _Picture(
-            path, "image/jpeg", base64.b64encode(out.getvalue()).decode(), size, frame.size
-        )
-    out = io.BytesIO()
-    frame.convert("RGB").save(out, format="JPEG", quality=85)
-    return _Picture(path, "image/jpeg", base64.b64encode(out.getvalue()).decode(), size, frame.size)
+    data, media_type = encode_image(frame, jpeg_quality=85)
+    return _Picture(path, media_type, data, size, frame.size)
 
 
 async def _load(backend_for: BackendFor, runtime: ToolRuntime, path: str) -> _Picture | str:

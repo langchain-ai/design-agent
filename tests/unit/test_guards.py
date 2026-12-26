@@ -127,7 +127,7 @@ def test_image_clamp_preserves_alpha_only_for_real_transparency_and_respects_png
     rgba.save(rgba_buf, format="PNG")
     rgba_b64 = base64.b64encode(rgba_buf.getvalue()).decode()
 
-    image_clamp._shrink_payload.cache_clear()
+    image_clamp._clear_cache()
     clamped = _clamp_block(
         {
             "type": "image",
@@ -178,10 +178,11 @@ def test_image_clamp_preserves_alpha_only_for_real_transparency_and_respects_png
         assert out.size == (1500, 750)
         assert out.mode == "RGBA"
         assert out.getpixel((0, 0))[3] == 0
+    assert _fit("/workspace/pal.png", pal_buf.getvalue()).media_type == "image/png"
 
-    # Transparent PNG exceeding the 5 MB PNG cap falls back to JPEG.
+    # Transparent PNG exceeding the 5 MB PNG cap falls back to JPEG in both clamp and look.
     monkeypatch.setattr(image_clamp, "_MAX_PNG_BYTES", 100)
-    image_clamp._shrink_payload.cache_clear()
+    image_clamp._clear_cache()
     fallback = _clamp_block(
         {
             "type": "image",
@@ -190,7 +191,63 @@ def test_image_clamp_preserves_alpha_only_for_real_transparency_and_respects_png
     )
     assert isinstance(fallback, dict)
     assert fallback["source"]["media_type"] == "image/jpeg"
-    image_clamp._shrink_payload.cache_clear()
+    assert _fit("/workspace/logo.png", rgba_buf.getvalue()).media_type == "image/jpeg"
+    image_clamp._clear_cache()
+
+
+def test_encode_image_shared_and_cache_bounds_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    from design_agent.middleware import look
+
+    assert not hasattr(look, "_MAX_PNG_BYTES")
+
+    # Shared encode_image helper keeps real transparency under the PNG cap, else writes JPEG.
+    transparent = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    transparent.paste((10, 20, 30, 255), (16, 16, 48, 48))
+    data, mime = image_clamp.encode_image(transparent)
+    assert mime == "image/png"
+    with Image.open(io.BytesIO(base64.b64decode(data))) as out:
+        assert out.mode == "RGBA" and out.getpixel((0, 0))[3] == 0
+
+    opaque = Image.new("RGBA", (64, 64), (10, 20, 30, 255))
+    _, opaque_mime = image_clamp.encode_image(opaque, jpeg_quality=85)
+    assert opaque_mime == "image/jpeg"
+
+    # Cache keys by digest (never pinning original payloads) and enforces a bounded LRU maxsize.
+    assert image_clamp._CACHE_SIZE <= 64
+    monkeypatch.setattr(image_clamp, "_CACHE_SIZE", 2)
+    image_clamp._clear_cache()
+
+    small_a = png(32, 32, "PNG")
+    small_b = png(34, 32, "PNG")
+    big_c = png(2000, 1000, "PNG")
+
+    assert image_clamp._shrink_payload(small_a) == (small_a, "image/png")
+    assert image_clamp._shrink_payload(big_c) is not None
+    assert len(image_clamp._SHRINK_CACHE) == 2
+    for key, value in image_clamp._SHRINK_CACHE.items():
+        assert isinstance(key, bytes) and len(key) == 32
+        assert value is None or value[0] not in (small_a, big_c)
+
+    # Touch small_a so big_c becomes LRU and gets evicted when small_b is inserted.
+    assert image_clamp._shrink_payload(small_a) == (small_a, "image/png")
+    assert image_clamp._shrink_payload(small_b) == (small_b, "image/png")
+    assert len(image_clamp._SHRINK_CACHE) == 2
+
+    opens = 0
+    real_open = Image.open
+
+    def counting_open(*args: Any, **kwargs: Any) -> Any:
+        nonlocal opens
+        opens += 1
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(Image, "open", counting_open)
+    assert image_clamp._shrink_payload(small_a) == (small_a, "image/png")
+    assert image_clamp._shrink_payload(small_b) == (small_b, "image/png")
+    assert opens == 0
+    assert image_clamp._shrink_payload(big_c) is not None
+    assert opens == 1
+    image_clamp._clear_cache()
 
 
 def test_image_clamp_caches_payloads_and_handles_data_urls(
@@ -221,7 +278,7 @@ def test_image_clamp_caches_payloads_and_handles_data_urls(
     assert _clamp_block({"type": "image", "url": "data:image/png;base64,bm90IGFuIGltYWdl"}) is None
 
     # Repeated calls on the same payloads reuse the cache instead of decoding/resizing again.
-    image_clamp._shrink_payload.cache_clear()
+    image_clamp._clear_cache()
     opens = 0
     real_open = Image.open
 
