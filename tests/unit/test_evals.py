@@ -8,15 +8,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from click.testing import CliRunner
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from PIL import Image
 
+from design_agent import cli
 from design_agent.config import Settings
 from design_agent.evals import graders, runner
-from design_agent.evals.tasks import Task, load_tasks
+from design_agent.evals.tasks import Task, TaskSet, load_tasks
 from design_agent.evals.trace import Trace
 from design_agent.testing.fakes import folder_binding
 from design_agent.testing.scripted_model import RespondingChatModel, reply, tool_call
+from design_agent.tools.delivery import DeliveredFile, LocalOutputAdapter, thread_folder
 
 ROOT = Path(__file__).resolve().parents[2]
 TASKS = load_tasks(ROOT / "tests" / "eval" / "tasks.json")
@@ -197,6 +200,155 @@ async def test_tasks_without_a_brand_run_on_the_sets_brand_not_the_operators(
             task("exact-copy"), ROOT, "anthropic:claude-opus-5-5", tmp_path, set_brand=TASKS.brand
         )
     assert seen["brand"] == ROOT / TASKS.brand
+
+
+def test_copy_task_files_handles_long_and_prefixed_task_ids(tmp_path: Path) -> None:
+    files_dir = tmp_path / "files"
+    adapter = LocalOutputAdapter(files_dir)
+    long_hyphen = "launch-campaign-social-card-restyle-with-multiple-sizes-and-strict-copy"
+    long_plain = "a" * 70
+    prefixed = "eval-card"
+    short = "honest-delivery"
+
+    # Existing file in target should be replaced by the newer delivery.
+    (files_dir / short).mkdir(parents=True)
+    (files_dir / short / "card.png").write_bytes(b"stale")
+
+    delivered_cases = [
+        (long_hyphen, f"eval-{long_hyphen}-1765737600", b"long-hyphen"),
+        (long_plain, f"eval-{long_plain}-1765737601", b"long-plain"),
+        (prefixed, f"eval-{prefixed}-1765737602", b"prefixed"),
+        (short, f"eval-{short}-1765737603", b"fresh"),
+    ]
+    results: list[runner.TaskResult] = []
+    for task_id, thread_id, payload in delivered_cases:
+        adapter.deliver(thread_id, [DeliveredFile("card.png", payload)])
+        results.append(
+            runner.TaskResult(task_id, "anthropic:claude-opus-5-5", "passed", thread_id=thread_id)
+        )
+    # Skipped and no-output tasks must not fail or create empty target directories.
+    results.append(runner.TaskResult("skipped-task", "anthropic:claude-opus-5-5", "skipped"))
+    results.append(
+        runner.TaskResult(
+            "no-output-task",
+            "anthropic:claude-opus-5-5",
+            "passed",
+            thread_id="eval-no-output-task-1765737604",
+        )
+    )
+
+    assert "~" in adapter.folder(delivered_cases[0][1]).name
+    assert "~" in adapter.folder(delivered_cases[1][1]).name
+
+    runner.copy_task_files(tmp_path, results)
+    # Calling again is a no-op and must not misparse already-flattened `eval-*` task folders.
+    runner.copy_task_files(tmp_path, results)
+
+    for task_id, _, payload in delivered_cases:
+        assert (files_dir / task_id / "card.png").read_bytes() == payload
+    assert sorted(p.name for p in files_dir.iterdir()) == sorted(
+        [long_hyphen, long_plain, prefixed, short]
+    )
+
+
+async def test_the_runner_grades_and_flattens_a_long_task_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_task = task("honest-delivery").model_copy(
+        update={"id": "launch-campaign-social-card-restyle-with-multiple-sizes-and-strict-copy"}
+    )
+    make_png = (
+        f"{sys.executable} -c \"from PIL import Image; i = Image.new('RGB', (1080, 1080), (246, 241, 231)); "
+        f"i.paste((20, 22, 26), (100, 100, 900, 300)); i.save('/workspace/projects/p/doors.png')\""
+    )
+
+    def lead(messages: Sequence[BaseMessage]) -> AIMessage:
+        last = messages[-1]
+        if not isinstance(last, ToolMessage):
+            return tool_call(
+                "write_file",
+                {
+                    "file_path": "/workspace/projects/p/card.html",
+                    "content": "<h1>Doors open at 9</h1>",
+                },
+            )
+        if last.name == "write_file":
+            return tool_call("execute", {"command": make_png})
+        if last.name == "execute":
+            return tool_call("upload_files", {"paths": ["/workspace/projects/p/doors.png"]})
+        return reply("Here's the card.")
+
+    real_build = runner.build_local_runtime
+    monkeypatch.setattr(
+        runner, "select_binding", lambda _s, _r: folder_binding(tmp_path / "sb", ROOT)
+    )
+    monkeypatch.setattr(
+        runner,
+        "build_local_runtime",
+        lambda s, r, **kw: real_build(s, r, model=RespondingChatModel(respond=lead), **kw),
+    )
+    (tmp_path / "sb" / "workspace" / "projects" / "p").mkdir(parents=True)
+    out_dir = tmp_path / "out"
+    result = await runner.run_task(long_task, ROOT, "anthropic:claude-opus-5-5", out_dir)
+    assert result.status == "passed", [g for g in result.grades if not g.passed]
+    assert result.thread_id.startswith(f"eval-{long_task.id}-")
+    assert len(result.thread_id) > 80
+
+    delivered_dir = thread_folder(out_dir / "files", result.thread_id)
+    assert "~" in delivered_dir.name and (delivered_dir / "doors.png").is_file()
+
+    runner.copy_task_files(out_dir, [result])
+    assert not delivered_dir.exists()
+    assert (out_dir / "files" / long_task.id / "doors.png").is_file()
+
+
+def test_eval_run_cli_flattens_long_task_files_per_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_task = task("honest-delivery").model_copy(
+        update={"id": "launch-campaign-social-card-restyle-with-multiple-sizes-and-strict-copy"}
+    )
+    task_set = TaskSet(version=TASKS.version, brand=TASKS.brand, tasks=(long_task,))
+    monkeypatch.setattr(cli, "_root", lambda: ROOT)
+    monkeypatch.setattr("design_agent.evals.tasks.load_tasks", lambda _path: task_set)
+
+    async def fake_run_task(
+        t: Task,
+        _root: Path,
+        model: str,
+        model_out: Path,
+        *,
+        set_brand: str | None = None,
+    ) -> runner.TaskResult:
+        thread = f"eval-{t.id}-1765737600"
+        LocalOutputAdapter(model_out / "files").deliver(
+            thread, [DeliveredFile("card.png", model.encode("utf-8"))]
+        )
+        return runner.TaskResult(t.id, model, "passed", thread_id=thread)
+
+    monkeypatch.setattr(runner, "run_task", fake_run_task)
+    out_root = tmp_path / "eval-out"
+    res = CliRunner().invoke(
+        cli.main,
+        [
+            "eval",
+            "run",
+            "--yes",
+            "--model",
+            "anthropic:claude-opus-5-5",
+            "--model",
+            "openai:gpt-6.1-sol",
+            "--task",
+            long_task.id,
+            "--out",
+            str(out_root),
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    for model in ("anthropic:claude-opus-5-5", "openai:gpt-6.1-sol"):
+        files_dir = out_root / model.replace(":", "_").replace("/", "_") / "files"
+        assert (files_dir / long_task.id / "card.png").read_bytes() == model.encode("utf-8")
+        assert [p.name for p in files_dir.iterdir()] == [long_task.id]
 
 
 def test_size_alternatives_and_word_lists_grade_as_the_task_means(tmp_path: Path) -> None:
