@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import io
+import threading
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from functools import lru_cache
 from typing import cast
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
@@ -25,8 +27,11 @@ from PIL import Image
 _MAX_EDGE = 1500
 #: Keep resized transparent images as PNG only when the encoded PNG stays within 5 MB.
 _MAX_PNG_BYTES = 5 * 1024 * 1024
-#: Cache decoded/shrunk image results so unchanged history images are not re-decoded every turn.
-_CACHE_SIZE = 128
+#: Cap cached clamped outputs across threads; digest keys avoid pinning full-size originals.
+_CACHE_SIZE = 48
+_CACHE_LOCK = threading.Lock()
+#: sha256(payload) -> None (drop), (None, mime) (in-limit; reuse caller's payload), or (shrunk, mime).
+_SHRINK_CACHE: OrderedDict[bytes, tuple[str | None, str] | None] = OrderedDict()
 #: Placeholder when every block in a message was an unreadable or unsupported image.
 _DROPPED_IMAGE_NOTE = "[Image omitted: unreadable or unsupported format.]"
 #: The image formats the model API accepts, keyed by what Pillow reads from the bytes.
@@ -45,37 +50,71 @@ def has_transparency(image: Image.Image) -> bool:
     return lo < 255
 
 
-@lru_cache(maxsize=_CACHE_SIZE)
+def encode_image(image: Image.Image, *, jpeg_quality: int = 82) -> tuple[str, str]:
+    """Encode `image` as `(base64, media_type)`: PNG when transparent and <= 5 MB, else JPEG."""
+    if has_transparency(image):
+        rgba = image if image.mode == "RGBA" else image.convert("RGBA")
+        output = io.BytesIO()
+        rgba.save(output, format="PNG")
+        if output.tell() <= _MAX_PNG_BYTES:
+            return base64.b64encode(output.getvalue()).decode("ascii"), "image/png"
+        rgb = rgba.convert("RGB")
+    else:
+        rgb = image if image.mode == "RGB" else image.convert("RGB")
+    output = io.BytesIO()
+    rgb.save(output, format="JPEG", quality=jpeg_quality)
+    return base64.b64encode(output.getvalue()).decode("ascii"), "image/jpeg"
+
+
+def _clear_cache() -> None:
+    with _CACHE_LOCK:
+        _SHRINK_CACHE.clear()
+
+
 def _shrink_payload(data: str) -> tuple[str, str] | None:
-    """Validate and shrink a base64 image payload, cached by payload string."""
+    """Validate and shrink a base64 image payload, cached by payload digest."""
+    digest = hashlib.sha256(data.encode("utf-8", errors="surrogatepass")).digest()
+    with _CACHE_LOCK:
+        if digest in _SHRINK_CACHE:
+            _SHRINK_CACHE.move_to_end(digest)
+            cached = _SHRINK_CACHE[digest]
+            if cached is None:
+                return None
+            cached_data, cached_mime = cached
+            return (data if cached_data is None else cached_data), cached_mime
+
+    computed: tuple[str | None, str] | None
     try:
         with Image.open(io.BytesIO(base64.b64decode(data, validate=True))) as image:
             mime = _MEDIA_TYPES.get(image.format or "")
             if mime is None:
-                return None
-            # Image.open reads only the header; decode now so truncated payloads are dropped.
-            image.load()
-            width, height = image.size
-            if max(width, height) <= _MAX_EDGE:
-                return data, mime
-            scale = _MAX_EDGE / max(width, height)
-            size = (max(1, round(width * scale)), max(1, round(height * scale)))
-            if has_transparency(image):
-                resized = image.convert("RGBA").resize(size, Image.Resampling.LANCZOS)
-                output = io.BytesIO()
-                resized.save(output, format="PNG")
-                if output.tell() <= _MAX_PNG_BYTES:
-                    return base64.b64encode(output.getvalue()).decode("ascii"), "image/png"
-                output = io.BytesIO()
-                resized.convert("RGB").save(output, format="JPEG", quality=82)
-                return base64.b64encode(output.getvalue()).decode("ascii"), "image/jpeg"
-            resized = image.convert("RGB").resize(size, Image.Resampling.LANCZOS)
-            output = io.BytesIO()
-            resized.save(output, format="JPEG", quality=82)
-            return base64.b64encode(output.getvalue()).decode("ascii"), "image/jpeg"
+                computed = None
+            else:
+                # Image.open reads only the header; decode now so truncated payloads are dropped.
+                image.load()
+                width, height = image.size
+                if max(width, height) <= _MAX_EDGE:
+                    computed = (None, mime)
+                else:
+                    scale = _MAX_EDGE / max(width, height)
+                    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+                    mode = "RGBA" if has_transparency(image) else "RGB"
+                    resized = image.convert(mode).resize(size, Image.Resampling.LANCZOS)
+                    computed = encode_image(resized)
     except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
         # Invalid image bytes are removed, and text in the message is kept.
+        computed = None
+
+    with _CACHE_LOCK:
+        _SHRINK_CACHE[digest] = computed
+        _SHRINK_CACHE.move_to_end(digest)
+        while len(_SHRINK_CACHE) > _CACHE_SIZE:
+            _SHRINK_CACHE.popitem(last=False)
+
+    if computed is None:
         return None
+    shrunk, resolved_mime = computed
+    return (data if shrunk is None else shrunk), resolved_mime
 
 
 def _shrink(data: object, media_type: object) -> tuple[str, str] | None:
